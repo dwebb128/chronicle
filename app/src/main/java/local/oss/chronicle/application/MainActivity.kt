@@ -28,6 +28,7 @@ import kotlinx.coroutines.withContext
 import local.oss.chronicle.R
 import local.oss.chronicle.application.MainActivityViewModel.BottomSheetState.COLLAPSED
 import local.oss.chronicle.application.MainActivityViewModel.BottomSheetState.EXPANDED
+import local.oss.chronicle.core.R as CoreR
 import local.oss.chronicle.data.local.IBookRepository
 import local.oss.chronicle.data.local.ITrackRepository
 import local.oss.chronicle.data.model.EMPTY_AUDIOBOOK
@@ -306,7 +307,7 @@ class MainActivity : AppCompatActivity() {
                         val isOutOfMemory = intent.getBooleanExtra(EXTRA_IS_OUT_OF_MEMORY, false)
                         val userMessage =
                             when {
-                                isOutOfMemory -> getString(R.string.playback_error_out_of_memory)
+                                isOutOfMemory -> getString(CoreR.string.playback_error_out_of_memory)
                                 errorMessage.contains(
                                     "404",
                                 ) -> getString(R.string.playback_error_404)
