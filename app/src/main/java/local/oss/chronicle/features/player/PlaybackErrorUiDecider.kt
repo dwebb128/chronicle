@@ -15,7 +15,11 @@ object PlaybackErrorUiDecider {
     /**
      * True when this playback error should be rendered with an inline "Run connection test"
      * action (i.e. recovery has given up and the failure is terminal). Errors that are still
-     * being recovered from never offer the action.
+     * being recovered from never offer the action, nor do out-of-memory failures (a connection
+     * test cannot help; the book is too large for the device).
      */
-    fun offersConnectionTest(isRecovering: Boolean): Boolean = !isRecovering
+    fun offersConnectionTest(
+        isRecovering: Boolean,
+        isOutOfMemory: Boolean = false,
+    ): Boolean = !isRecovering && !isOutOfMemory
 }
