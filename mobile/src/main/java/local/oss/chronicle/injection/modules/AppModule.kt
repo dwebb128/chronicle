@@ -20,6 +20,7 @@ import local.oss.chronicle.data.sources.plex.*
 import local.oss.chronicle.features.currentlyplaying.CurrentlyPlaying
 import local.oss.chronicle.features.currentlyplaying.CurrentlyPlayingSingleton
 import local.oss.chronicle.features.player.PlaybackStateController
+import local.oss.chronicle.util.createRedactingLoggingInterceptor
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.logging.HttpLoggingInterceptor
@@ -149,10 +150,8 @@ class AppModule(private val app: Application) {
     @Singleton
     fun loggingInterceptor() =
         if (LOG_NETWORK_REQUESTS) {
-            HttpLoggingInterceptor { message ->
-                // Log at DEBUG level instead of INFO to reduce log verbosity
-                Timber.d(message)
-            }.setLevel(HttpLoggingInterceptor.Level.BODY)
+            // Logs at DEBUG level; Plex tokens are redacted from headers, URLs and bodies
+            createRedactingLoggingInterceptor(HttpLoggingInterceptor.Level.BODY)
         } else {
             HttpLoggingInterceptor().setLevel(HttpLoggingInterceptor.Level.NONE)
         }

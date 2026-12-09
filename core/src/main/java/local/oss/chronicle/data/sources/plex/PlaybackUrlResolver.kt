@@ -10,6 +10,7 @@ import local.oss.chronicle.data.sources.plex.model.getStreamUrl
 import local.oss.chronicle.data.sources.plex.model.hasPlayableMethod
 import local.oss.chronicle.util.RetryConfig
 import local.oss.chronicle.util.RetryResult
+import local.oss.chronicle.util.redacted
 import local.oss.chronicle.util.withRetry
 import timber.log.Timber
 import java.util.concurrent.ConcurrentHashMap
@@ -304,10 +305,13 @@ class PlaybackUrlResolver
                     ?: throw IllegalStateException("Decision succeeded but no stream URL returned for track ${track.id}")
 
             // Convert to full URL with library-specific server
-            Timber.d("URL_DEBUG: Resolving playback URL - library: $libraryId, server base: $serverUrl, relative path: $streamUrl")
+            Timber.d(
+                "URL_DEBUG: Resolving playback URL - library: $libraryId, server base: $serverUrl, " +
+                    "relative path: ${streamUrl.redacted()}",
+            )
             val fullUrl = buildServerUrl(serverUrl, streamUrl)
-            Timber.d("URL_DEBUG: Resolved playback URL - full URL: $fullUrl")
-            Timber.i("Resolved streaming URL for track ${track.id} from library $libraryId: $streamUrl")
+            Timber.d("URL_DEBUG: Resolved playback URL - full URL: ${fullUrl.redacted()}")
+            Timber.i("Resolved streaming URL for track ${track.id} from library $libraryId: ${streamUrl.redacted()}")
             return fullUrl
         }
 

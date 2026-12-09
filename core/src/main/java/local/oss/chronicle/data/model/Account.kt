@@ -8,6 +8,7 @@ import com.squareup.moshi.Types
 import com.squareup.moshi.adapter
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import local.oss.chronicle.data.sources.plex.model.Connection
+import local.oss.chronicle.util.tokenState
 import timber.log.Timber
 
 /**
@@ -30,7 +31,12 @@ data class Account(
     val credentials: String,
     val createdAt: Long,
     val lastUsedAt: Long,
-)
+) {
+    // Never include [credentials]: instances end up in log messages.
+    override fun toString() =
+        "Account(id=$id, providerType=$providerType, displayName=$displayName, avatarUrl=$avatarUrl, " +
+            "credentials=${tokenState(credentials)}, createdAt=$createdAt, lastUsedAt=$lastUsedAt)"
+}
 
 /**
  * Type converters for Account / Library entities.

@@ -22,6 +22,7 @@ import local.oss.chronicle.features.account.LegacyAccountMigration
 import local.oss.chronicle.injection.components.AppComponent
 import local.oss.chronicle.injection.components.DaggerAppComponent
 import local.oss.chronicle.injection.modules.AppModule
+import local.oss.chronicle.util.RedactingDebugTree
 import timber.log.Timber
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -104,7 +105,7 @@ open class ChronicleApplication : Application(), ImageLoaderFactory {
             )
         }
         if (BuildConfig.DEBUG) {
-            Timber.plant(Timber.DebugTree())
+            Timber.plant(RedactingDebugTree())
         }
 
         // Hand :core the graph before anything in the shared layer can reach Injector.get().

@@ -19,6 +19,7 @@ import local.oss.chronicle.data.sources.plex.model.UsersResponse
 import local.oss.chronicle.features.account.AccountManager
 import local.oss.chronicle.util.Event
 import local.oss.chronicle.util.postEvent
+import local.oss.chronicle.util.tokenState
 import retrofit2.HttpException
 import timber.log.Timber
 import javax.inject.Inject
@@ -246,9 +247,9 @@ class PlexLoginRepo
             val server: ServerModel? = plexPrefsRepo.chosenServer
             val library: PlexLibrary? = plexPrefsRepo.chosenLibrary
             Timber.i(
-                """Login state: token = $token,
-                    |user token = ${user?.authToken},
-                    |server token = ${server?.accessToken},
+                """Login state: token = ${tokenState(token)},
+                    |user token = ${tokenState(user?.authToken)},
+                    |server token = ${tokenState(server?.accessToken)},
                     |library = ${library?.name}
                 """.trimMargin(),
             )

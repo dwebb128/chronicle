@@ -2,6 +2,7 @@ package local.oss.chronicle.data.model
 
 import local.oss.chronicle.data.sources.plex.model.Connection
 import local.oss.chronicle.data.sources.plex.model.PlexServer
+import local.oss.chronicle.util.tokenState
 
 data class ServerModel(
     val name: String,
@@ -10,7 +11,12 @@ data class ServerModel(
     // Access token for the server, needed for accessing shared servers
     val accessToken: String = "",
     val owned: Boolean = true,
-)
+) {
+    // Never include [accessToken]: instances end up in log messages.
+    override fun toString() =
+        "ServerModel(name=$name, connections=$connections, serverId=$serverId, " +
+            "accessToken=${tokenState(accessToken)}, owned=$owned)"
+}
 
 fun PlexServer.asServer(): ServerModel {
     return ServerModel(

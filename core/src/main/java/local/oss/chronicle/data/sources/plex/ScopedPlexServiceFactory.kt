@@ -4,6 +4,8 @@ import android.os.Build
 import com.squareup.moshi.Moshi
 import local.oss.chronicle.core.BuildConfig
 import local.oss.chronicle.data.model.ServerConnection
+import local.oss.chronicle.util.redacted
+import local.oss.chronicle.util.tokenState
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import retrofit2.Retrofit
@@ -45,7 +47,10 @@ class ScopedPlexServiceFactory
         private data class ServiceCacheKey(
             val serverUrl: String,
             val authToken: String,
-        )
+        ) {
+            // Never include [authToken]: keys can end up in log messages.
+            override fun toString() = "ServiceCacheKey(serverUrl=${serverUrl.redacted()}, authToken=${tokenState(authToken)})"
+        }
 
         /**
          * Thread-safe cache of scoped PlexMediaService instances.

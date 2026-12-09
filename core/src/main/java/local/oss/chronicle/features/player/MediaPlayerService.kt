@@ -56,8 +56,9 @@ import local.oss.chronicle.features.player.SleepTimer.SleepTimerAction
 import local.oss.chronicle.injection.components.DaggerServiceComponent
 import local.oss.chronicle.injection.modules.ServiceModule
 import local.oss.chronicle.util.Event
-import local.oss.chronicle.util.SecurityUtils
 import local.oss.chronicle.util.ServiceUtils
+import local.oss.chronicle.util.redacted
+import local.oss.chronicle.util.tokenState
 import timber.log.Timber
 import javax.inject.Inject
 import kotlin.time.Duration.Companion.seconds
@@ -297,12 +298,11 @@ class MediaPlayerService :
         Timber.d("[TokenInjection] MediaPlayerService.onCreate() - dependencies injected")
 
         // Verify tokens after injection
-        val serverTokenHash = SecurityUtils.hashToken(plexPrefs.server?.accessToken)
-        val userTokenHash = SecurityUtils.hashToken(plexPrefs.user?.authToken)
-        val accountTokenHash = SecurityUtils.hashToken(plexPrefs.accountAuthToken)
         Timber.d(
             "[TokenInjection] Post-injection token check: " +
-                "serverToken=$serverTokenHash, userToken=$userTokenHash, accountToken=$accountTokenHash",
+                "serverToken=${tokenState(plexPrefs.server?.accessToken)}, " +
+                "userToken=${tokenState(plexPrefs.user?.authToken)}, " +
+                "accountToken=${tokenState(plexPrefs.accountAuthToken)}",
         )
 
         ServiceUtils.notifyServiceStarted(this)
@@ -1321,7 +1321,7 @@ class MediaPlayerService :
                 // refresh routine just above) and otherwise calls serverConnectionResolver.resolve
                 // which now points at the freshly-probed connection.
                 val freshUrl = track.getTrackSource()
-                Timber.i("[PlaybackRecovery] Rebuilding MediaSource for track=$trackId url=$freshUrl")
+                Timber.i("[PlaybackRecovery] Rebuilding MediaSource for track=$trackId url=${freshUrl.redacted()}")
 
                 // Re-pin the library context on the data source factory so the per-library token
                 // cache is refreshed (resolve() may have updated it).

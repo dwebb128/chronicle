@@ -11,6 +11,7 @@ import local.oss.chronicle.features.player.MediaPlayerService.Companion.PLEX_STA
 import local.oss.chronicle.features.player.ProgressUpdater.Companion.BOOK_FINISHED_END_OFFSET_MILLIS
 import local.oss.chronicle.util.RetryConfig
 import local.oss.chronicle.util.RetryResult
+import local.oss.chronicle.util.redacted
 import local.oss.chronicle.util.withRetry
 import retrofit2.HttpException
 import timber.log.Timber
@@ -281,10 +282,10 @@ class PlexProgressReporter
 
                 // Build the media item URI
                 val uri = getMediaItemUri(serverId, numericBookId.toString())
-                Timber.d("[PlayQueue] Built media item URI for POST /playQueues: $uri")
+                Timber.d("[PlayQueue] Built media item URI for POST /playQueues: ${uri.redacted()}")
 
                 // Start media session and capture play queue response
-                Timber.d("[PlayQueue] Calling POST /playQueues with URI: $uri")
+                Timber.d("[PlayQueue] Calling POST /playQueues with URI: ${uri.redacted()}")
                 val response = service.startMediaSession(uri)
                 Timber.d(
                     "[PlayQueue] Received API response - playQueueID=${response.mediaContainer?.playQueueID}, metadata count=${response.mediaContainer?.metadata?.size ?: 0}",

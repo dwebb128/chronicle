@@ -29,7 +29,7 @@ import local.oss.chronicle.features.player.MediaPlayerService.Companion.EXOPLAYE
 import local.oss.chronicle.features.player.MediaPlayerService.Companion.EXOPLAYER_MIN_BUFFER_DURATION_MILLIS
 import local.oss.chronicle.features.player.MediaPlayerService.Companion.EXOPLAYER_TARGET_BUFFER_BYTES
 import local.oss.chronicle.injection.scopes.ServiceScope
-import local.oss.chronicle.util.SecurityUtils
+import local.oss.chronicle.util.tokenState
 import timber.log.Timber
 import kotlin.time.ExperimentalTime
 
@@ -160,14 +160,11 @@ class ServiceModule(private val service: MediaPlayerService) {
     @ServiceScope
     fun plexDataSourceFactory(plexPrefs: PlexPrefsRepo): PlexHttpDataSourceFactory {
         // Log token state at factory creation for race condition diagnosis
-        val serverTokenHash = SecurityUtils.hashToken(plexPrefs.server?.accessToken)
-        val userTokenHash = SecurityUtils.hashToken(plexPrefs.user?.authToken)
-        val accountTokenHash = SecurityUtils.hashToken(plexPrefs.accountAuthToken)
-
         Timber.d(
             "[TokenInjection] plexDataSourceFactory provider called: " +
-                "serverToken=$serverTokenHash, userToken=$userTokenHash, " +
-                "accountToken=$accountTokenHash",
+                "serverToken=${tokenState(plexPrefs.server?.accessToken)}, " +
+                "userToken=${tokenState(plexPrefs.user?.authToken)}, " +
+                "accountToken=${tokenState(plexPrefs.accountAuthToken)}",
         )
 
         // Return custom factory that reads tokens lazily on each createDataSource() call

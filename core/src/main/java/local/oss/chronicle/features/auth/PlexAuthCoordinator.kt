@@ -110,7 +110,7 @@ class PlexAuthCoordinator
                 val oAuthResponse = plexLoginService.postLinkPin()
 
                 Timber.i(
-                    "Link PIN created: id=${oAuthResponse.id}, code=${oAuthResponse.code}",
+                    "Link PIN created: id=${oAuthResponse.id}",
                 )
 
                 // Mirrors IPlexLoginRepo.postOAuthPin()'s side effect so the unmodified

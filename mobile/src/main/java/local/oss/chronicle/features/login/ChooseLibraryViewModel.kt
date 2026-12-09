@@ -14,6 +14,7 @@ import local.oss.chronicle.data.sources.plex.model.asLibrary
 import local.oss.chronicle.util.DoubleLiveData
 import local.oss.chronicle.util.Event
 import local.oss.chronicle.util.postEvent
+import local.oss.chronicle.util.tokenState
 import timber.log.Timber
 import javax.inject.Inject
 
@@ -73,7 +74,8 @@ class ChooseLibraryViewModel
             Observer<Boolean> { isConnected ->
                 if (isConnected) {
                     Timber.i(
-                        "Connected to server at ${plexConfig.url}, fetching libraries with token ${plexPrefsRepo.server?.accessToken}",
+                        "Connected to server at ${plexConfig.url}, fetching libraries " +
+                            "(token=${tokenState(plexPrefsRepo.server?.accessToken)})",
                     )
                     loadLibraries()
                 }

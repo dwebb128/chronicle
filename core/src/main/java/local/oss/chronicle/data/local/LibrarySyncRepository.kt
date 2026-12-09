@@ -24,6 +24,7 @@ import local.oss.chronicle.data.sources.plex.model.Connection
 import local.oss.chronicle.data.sources.plex.model.MediaType
 import local.oss.chronicle.data.sources.plex.model.getDuration
 import local.oss.chronicle.features.account.CredentialManager
+import local.oss.chronicle.util.tokenState
 import org.json.JSONObject
 import timber.log.Timber
 import javax.inject.Inject
@@ -291,7 +292,10 @@ class LibrarySyncRepository
         private data class ServerInfo(
             val connections: List<Connection>,
             val accessToken: String,
-        )
+        ) {
+            // Never include [accessToken]: instances can end up in log messages.
+            override fun toString() = "ServerInfo(connections=$connections, accessToken=${tokenState(accessToken)})"
+        }
 
         /**
          * Fetches server info (connections and access token) from plex.tv for a specific server.

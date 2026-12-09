@@ -2,6 +2,7 @@ package local.oss.chronicle.data.sources.plex
 
 import android.os.Build
 import local.oss.chronicle.core.BuildConfig
+import local.oss.chronicle.util.redacted
 import okhttp3.Interceptor
 import okhttp3.Response
 import timber.log.Timber
@@ -99,7 +100,7 @@ class PlexInterceptor(
         return try {
             chain.proceed(requestBuilder.build())
         } catch (e: java.io.IOException) {
-            Timber.w(e, "Network error in PlexInterceptor for ${interceptedUrl}")
+            Timber.w(e, "Network error in PlexInterceptor for ${interceptedUrl.redacted()}")
             throw e
         }
     }

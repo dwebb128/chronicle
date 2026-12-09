@@ -1,5 +1,7 @@
 package local.oss.chronicle.features.auth
 
+import local.oss.chronicle.util.tokenState
+
 /**
  * Immutable state representation for the Plex authentication flow.
  *
@@ -50,7 +52,10 @@ sealed class PlexAuthState {
      */
     data class Success(
         val authToken: String = "",
-    ) : PlexAuthState()
+    ) : PlexAuthState() {
+        // Never include [authToken]: states end up in log messages.
+        override fun toString() = "Success(authToken=${tokenState(authToken)})"
+    }
 
     /**
      * Terminal state: Authentication failed with an error.
