@@ -23,6 +23,7 @@ import local.oss.chronicle.features.account.LegacyAccountMigration
 import local.oss.chronicle.injection.components.AppComponent
 import local.oss.chronicle.injection.components.DaggerAppComponent
 import local.oss.chronicle.injection.modules.AppModule
+import local.oss.chronicle.util.RedactingDebugTree
 import timber.log.Timber
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -108,7 +109,7 @@ open class ChronicleApplication : Application() {
             )
         }
         if (BuildConfig.DEBUG) {
-            Timber.plant(Timber.DebugTree())
+            Timber.plant(RedactingDebugTree())
         }
 
         appComponent.inject(this)

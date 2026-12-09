@@ -12,7 +12,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import local.oss.chronicle.BuildConfig
 import local.oss.chronicle.application.Injector
-import local.oss.chronicle.util.SecurityUtils
+import local.oss.chronicle.util.tokenState
 import timber.log.Timber
 
 /**
@@ -91,8 +91,7 @@ class PlexHttpDataSourceFactory(
                         if (currentLibraryId == value) {
                             cachedAuthToken = connection.authToken
                             Timber.d(
-                                "[TokenInjection] Pre-resolved token for library $value: " +
-                                    "${SecurityUtils.hashToken(connection.authToken)}",
+                                "[TokenInjection] Pre-resolved token for library $value: token=${tokenState(connection.authToken)}",
                             )
                         }
                     } catch (e: Exception) {
@@ -189,10 +188,9 @@ class PlexHttpDataSourceFactory(
             }
 
         if (BuildConfig.DEBUG) {
-            val tokenHash = SecurityUtils.hashToken(authToken)
             Timber.d(
                 "[TokenInjection] PlexHttpDataSourceFactory.createDataSource(): " +
-                    "token=$tokenHash (source=$tokenSource), currentLibraryId=$currentLibraryId",
+                    "token=${tokenState(authToken)} (source=$tokenSource), currentLibraryId=$currentLibraryId",
             )
         }
 

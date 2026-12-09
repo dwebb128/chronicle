@@ -2,6 +2,7 @@ package local.oss.chronicle.data.sources.plex.model
 
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
+import local.oss.chronicle.util.tokenState
 
 /**
  * A <Device/> type object from the Plex API. Can represent a Plex server, player, or remote, as
@@ -16,7 +17,12 @@ data class PlexServer(
     val accessToken: String? = "",
     // assume owned server as this is probably more common
     val owned: Boolean = true,
-)
+) {
+    // Never include [accessToken]: instances end up in log messages.
+    override fun toString() =
+        "PlexServer(name=$name, provides=$provides, connections=$connections, " +
+            "clientIdentifier=$clientIdentifier, accessToken=${tokenState(accessToken)}, owned=$owned)"
+}
 
 /**
  * A single reachable address advertised by a Plex server, mirroring the shape returned by
