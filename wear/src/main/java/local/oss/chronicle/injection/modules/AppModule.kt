@@ -25,6 +25,8 @@ import local.oss.chronicle.features.player.PlaybackStateController
 import local.oss.chronicle.injection.qualifiers.AppVersionName
 import local.oss.chronicle.util.BitmapLoader
 import local.oss.chronicle.util.CoilBitmapLoader
+import local.oss.chronicle.util.createRedactingLoggingInterceptor
+import local.oss.chronicle.util.redacted
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.logging.HttpLoggingInterceptor
@@ -158,10 +160,8 @@ class AppModule(
     @Singleton
     fun loggingInterceptor() =
         if (LOG_NETWORK_REQUESTS) {
-            HttpLoggingInterceptor { message ->
-                // Log at DEBUG level instead of INFO to reduce log verbosity
-                Timber.d(message)
-            }.setLevel(HttpLoggingInterceptor.Level.BODY)
+            // Logs at DEBUG level; Plex tokens are redacted from headers, URLs and bodies
+            createRedactingLoggingInterceptor(HttpLoggingInterceptor.Level.BODY)
         } else {
             HttpLoggingInterceptor().setLevel(HttpLoggingInterceptor.Level.NONE)
         }
@@ -252,7 +252,7 @@ class AppModule(
     @Singleton
     fun exceptionHandler(): CoroutineExceptionHandler =
         CoroutineExceptionHandler { _, e ->
-            Timber.e("Caught unhandled exception! $e")
+            Timber.e("Caught unhandled exception! ${e.redacted()}")
         }
 
     @Provides

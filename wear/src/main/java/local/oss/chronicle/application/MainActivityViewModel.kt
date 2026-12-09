@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModelProvider
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import local.oss.chronicle.util.Event
 import local.oss.chronicle.util.postEvent
+import local.oss.chronicle.util.redacted
 import timber.log.Timber
 import javax.inject.Inject
 
@@ -48,7 +49,7 @@ class MainActivityViewModel :
         get() = _errorMessage
 
     fun showUserMessage(errorMessage: String) {
-        Timber.i("Showing error message: $errorMessage")
+        Timber.i("Showing error message: ${errorMessage.redacted()}")
         _errorMessage.postEvent(errorMessage)
     }
 

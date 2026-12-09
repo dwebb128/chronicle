@@ -25,8 +25,10 @@ import local.oss.chronicle.data.model.EMPTY_AUDIOBOOK
 import local.oss.chronicle.data.model.NO_AUDIOBOOK_FOUND_ID
 import local.oss.chronicle.data.sources.plex.IPlexLoginRepo
 import local.oss.chronicle.features.player.MediaPlayerService.Companion.ACTION_PLAYBACK_ERROR
+import local.oss.chronicle.features.player.MediaPlayerService.Companion.EXTRA_IS_OUT_OF_MEMORY
 import local.oss.chronicle.features.player.MediaPlayerService.Companion.PLAYBACK_ERROR_MESSAGE
 import local.oss.chronicle.features.player.MediaServiceConnection
+import local.oss.chronicle.features.player.PlaybackErrorKind
 import local.oss.chronicle.injection.components.ActivityComponent
 import local.oss.chronicle.injection.components.DaggerActivityComponent
 import local.oss.chronicle.injection.modules.ActivityModule
@@ -37,6 +39,7 @@ import local.oss.chronicle.ui.Nav
 import local.oss.chronicle.util.observeEvent
 import timber.log.Timber
 import javax.inject.Inject
+import local.oss.chronicle.core.R as CoreR
 
 /**
  * Thin Wear OS host Activity. Builds the [ActivityComponent] exactly as the phone app did, injects
@@ -187,21 +190,17 @@ class MainActivity : ComponentActivity() {
             ) {
                 when (intent.action) {
                     ACTION_PLAYBACK_ERROR -> {
-                        val errorMessage =
-                            intent.getStringExtra(PLAYBACK_ERROR_MESSAGE)
-                                ?: getString(R.string.playback_error_unknown)
+                        val errorMessage = intent.getStringExtra(PLAYBACK_ERROR_MESSAGE)
+                        val isOutOfMemory = intent.getBooleanExtra(EXTRA_IS_OUT_OF_MEMORY, false)
                         val userMessage =
-                            when {
-                                errorMessage.contains(
-                                    "404",
-                                ) -> getString(R.string.playback_error_404)
-                                errorMessage.contains(
-                                    "503",
-                                ) -> getString(R.string.playback_error_503)
-                                errorMessage.contains(
-                                    "401",
-                                ) -> getString(R.string.playback_error_401)
-                                else -> errorMessage
+                            when (PlaybackErrorKind.classify(errorMessage, isOutOfMemory)) {
+                                PlaybackErrorKind.OUT_OF_MEMORY ->
+                                    getString(CoreR.string.playback_error_out_of_memory)
+                                PlaybackErrorKind.NOT_FOUND -> getString(R.string.playback_error_404)
+                                PlaybackErrorKind.UNAVAILABLE -> getString(R.string.playback_error_503)
+                                PlaybackErrorKind.UNAUTHORIZED -> getString(R.string.playback_error_401)
+                                PlaybackErrorKind.OTHER ->
+                                    errorMessage ?: getString(R.string.playback_error_unknown)
                             }
                         viewModel.showUserMessage(userMessage)
                     }

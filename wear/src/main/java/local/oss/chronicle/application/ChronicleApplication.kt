@@ -24,6 +24,8 @@ import local.oss.chronicle.features.player.watchPlaybackProfile
 import local.oss.chronicle.injection.components.AppComponent
 import local.oss.chronicle.injection.components.DaggerAppComponent
 import local.oss.chronicle.injection.modules.AppModule
+import local.oss.chronicle.util.RedactingDebugTree
+import local.oss.chronicle.util.redacted
 import timber.log.Timber
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -111,7 +113,7 @@ open class ChronicleApplication :
             )
         }
         if (BuildConfig.DEBUG) {
-            Timber.plant(Timber.DebugTree())
+            Timber.plant(RedactingDebugTree())
         }
 
         appComponent.inject(this)
@@ -252,7 +254,7 @@ open class ChronicleApplication :
         val server = plexPrefs.server
         if (server != null) {
             Timber.d(
-                "URL_DEBUG: App startup - stored server '${server.name}' has ${server.connections.size} connections: ${server.connections.map { "${it.uri} (local=${it.local})" }}",
+                "URL_DEBUG: App startup - stored server '${server.name}' has ${server.connections.size} connections: ${server.connections.map { "${it.uri.redacted()} (local=${it.local})" }}",
             )
             plexConfig.setPotentialConnections(server.connections)
 
@@ -272,7 +274,7 @@ open class ChronicleApplication :
                                     .filter { it.serverId == server.serverId }
                                     .flatMap { it.connections }
                             } catch (e: Exception) {
-                                Timber.e("Failed to retrieve new connections: $e")
+                                Timber.e("Failed to retrieve new connections: ${e.redacted()}")
                                 emptyList()
                             }
                         } ?: emptyList()
@@ -280,9 +282,9 @@ open class ChronicleApplication :
                     if (retrievedConnections.isNotEmpty()) {
                         // Fresh data retrieved - REPLACE connections (don't merge)
                         Timber.d(
-                            "URL_DEBUG: App startup - retrieved ${retrievedConnections.size} fresh connections from plex.tv: ${retrievedConnections.map { "${it.uri} (local=${it.local})" }}",
+                            "URL_DEBUG: App startup - retrieved ${retrievedConnections.size} fresh connections from plex.tv: ${retrievedConnections.map { "${it.uri.redacted()} (local=${it.local})" }}",
                         )
-                        Timber.i("Retrieved fresh connections (replacing cached): $retrievedConnections")
+                        Timber.i("Retrieved fresh connections (replacing cached): ${retrievedConnections.redacted()}")
 
                         plexPrefs.server =
                             server.copy(
@@ -301,7 +303,7 @@ open class ChronicleApplication :
                         Timber.i("Connection to server!")
                         plexConfig.connectToServer(plexMediaService)
                     } catch (t: Throwable) {
-                        Timber.e("Exception in chooseViableConnections in ChronicleApplication: $t")
+                        Timber.e("Exception in chooseViableConnections in ChronicleApplication: ${t.redacted()}")
                     }
                 }
             } else {
@@ -312,7 +314,7 @@ open class ChronicleApplication :
                         Timber.i("Connection to server!")
                         plexConfig.connectToServer(plexMediaService)
                     } catch (t: Throwable) {
-                        Timber.e("Exception in chooseViableConnections in ChronicleApplication: $t")
+                        Timber.e("Exception in chooseViableConnections in ChronicleApplication: ${t.redacted()}")
                     }
                 }
             }

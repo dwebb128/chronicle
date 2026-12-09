@@ -10,6 +10,7 @@ import local.oss.chronicle.data.sources.plex.IPlexLoginRepo
 import local.oss.chronicle.data.sources.plex.PlexLoginService
 import local.oss.chronicle.util.Event
 import local.oss.chronicle.util.postEvent
+import local.oss.chronicle.util.redacted
 import timber.log.Timber
 import javax.inject.Inject
 
@@ -65,7 +66,7 @@ class ChooseServerViewModel
                     Timber.d("URL_DEBUG: Discovered ${servers.size} servers from plex.tv:")
                     servers.forEach { server ->
                         Timber.d(
-                            "URL_DEBUG:   Server '${server.name}' has ${server.connections.size} connections: ${server.connections.map { "${it.uri} (local=${it.local})" }}",
+                            "URL_DEBUG:   Server '${server.name}' has ${server.connections.size} connections: ${server.connections.map { "${it.uri.redacted()} (local=${it.local})" }}",
                         )
                     }
 

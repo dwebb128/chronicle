@@ -46,6 +46,7 @@ import local.oss.chronicle.ui.components.BottomChooserState
 import local.oss.chronicle.ui.components.BottomChooserState.Companion.EMPTY_BOTTOM_CHOOSER
 import local.oss.chronicle.ui.components.FormattableString
 import local.oss.chronicle.util.*
+import local.oss.chronicle.util.redacted
 import timber.log.Timber
 import javax.inject.Inject
 
@@ -405,7 +406,7 @@ class CurrentlyPlayingViewModel(
                 }
                 _isLoadingTracks.value = false
             } catch (e: Throwable) {
-                Timber.e("Failed to load tracks for audiobook $bookId: $e")
+                Timber.e("Failed to load tracks for audiobook $bookId: ${e.redacted()}")
                 _isLoadingTracks.value = false
             }
         }

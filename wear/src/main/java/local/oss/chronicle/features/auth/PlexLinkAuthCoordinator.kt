@@ -99,7 +99,7 @@ class PlexLinkAuthCoordinator
          */
         suspend fun startAuth(): StateFlow<PlexLinkAuthState> {
             if (_state.value !is PlexLinkAuthState.Idle) {
-                Timber.w("Auth already in progress, current state: ${_state.value}")
+                Timber.w("Auth already in progress, current state: ${_state.value::class.simpleName}")
                 return state
             }
 
@@ -109,7 +109,7 @@ class PlexLinkAuthCoordinator
                 val oAuthResponse = plexLoginService.postAuthPin(strong = false)
 
                 Timber.i(
-                    "Link PIN created: id=${oAuthResponse.id}, code=${oAuthResponse.code}",
+                    "Link PIN created: id=${oAuthResponse.id}",
                 )
 
                 // Mirrors IPlexLoginRepo.postOAuthPin()'s side effect so the unmodified

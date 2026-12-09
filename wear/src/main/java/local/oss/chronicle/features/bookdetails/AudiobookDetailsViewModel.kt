@@ -40,6 +40,7 @@ import local.oss.chronicle.util.DoubleLiveData
 import local.oss.chronicle.util.Event
 import local.oss.chronicle.util.mapAsync
 import local.oss.chronicle.util.postEvent
+import local.oss.chronicle.util.redacted
 import timber.log.Timber
 import javax.inject.Inject
 
@@ -233,7 +234,7 @@ class AudiobookDetailsViewModel(
     val isAudioLoading =
         mediaServiceConnection.playbackState.map { state ->
             if (state.state == PlaybackStateCompat.STATE_ERROR) {
-                Timber.i("Playback state: ${state.stateName}, (${state.errorMessage})")
+                Timber.i("Playback state: ${state.stateName}, (${state.errorMessage.redacted()})")
             } else {
                 Timber.i("Playback state: ${state.stateName}")
             }
@@ -344,7 +345,7 @@ class AudiobookDetailsViewModel(
                 }
                 _isLoadingTracks.value = false
             } catch (e: Throwable) {
-                Timber.e("Failed to load tracks for audiobook $bookId: $e")
+                Timber.e("Failed to load tracks for audiobook $bookId: ${e.redacted()}")
                 _isLoadingTracks.value = false
             }
         }

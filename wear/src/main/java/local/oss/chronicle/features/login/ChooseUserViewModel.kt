@@ -9,6 +9,7 @@ import local.oss.chronicle.data.sources.plex.PlexLoginService
 import local.oss.chronicle.data.sources.plex.model.PlexUser
 import local.oss.chronicle.util.Event
 import local.oss.chronicle.util.postEvent
+import local.oss.chronicle.util.redacted
 import retrofit2.HttpException
 import timber.log.Timber
 import javax.inject.Inject
@@ -78,7 +79,7 @@ class ChooseUserViewModel(
                 _users.postValue(usersResponse.users)
                 _usersLoadingStatus.value = LoadingStatus.DONE
             } catch (e: Throwable) {
-                Timber.e("Failed to get users: $e")
+                Timber.e("Failed to get users: ${e.redacted()}")
                 _userMessage.postEvent("Failed to load users: ${e.message}")
                 _usersLoadingStatus.value = LoadingStatus.ERROR
             }
@@ -134,7 +135,7 @@ class ChooseUserViewModel(
             _pinLoadingStatus.postValue(LoadingStatus.ERROR)
         } catch (t: Throwable) {
             _userMessage.postEvent("Error occurred when submitting pin. Try again")
-            Timber.e("Failed to submit pin: $t")
+            Timber.e("Failed to submit pin: ${t.redacted()}")
             _pinLoadingStatus.postValue(LoadingStatus.ERROR)
         }
     }
