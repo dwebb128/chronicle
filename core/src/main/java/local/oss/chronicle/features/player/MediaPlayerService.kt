@@ -143,6 +143,9 @@ class MediaPlayerService :
         const val ACTION_PLAYBACK_ERROR = "playback error action intent"
         const val PLAYBACK_ERROR_MESSAGE = "playback error message"
 
+        /** Boolean extra on [ACTION_PLAYBACK_ERROR]: the failure was caused by an OutOfMemoryError. */
+        const val EXTRA_IS_OUT_OF_MEMORY = "playback error is out of memory"
+
         /**
          * Boolean extra on [ACTION_PLAYBACK_ERROR] indicating the error is being recovered from
          * (fix #3). When `true`, UI should show a transient "Reconnecting…" state; on success a
@@ -1079,7 +1082,13 @@ class MediaPlayerService :
                 // ACTION_PLAYBACK_RECOVERED on success or a follow-up ACTION_PLAYBACK_ERROR with
                 // EXTRA_IS_RECOVERING=false if recovery fails.
                 recoveryHandler.handleError(error)
-                setSessionCustomErrorMessage(error.message)
+                val sessionMessage =
+                    if (isOutOfMemory(error)) {
+                        getString(R.string.playback_error_out_of_memory)
+                    } else {
+                        error.message
+                    }
+                setSessionCustomErrorMessage(sessionMessage)
                 updateSessionPlaybackState()
             }
 

@@ -38,6 +38,7 @@ import local.oss.chronicle.data.sources.plex.PlexPrefsRepo
 import local.oss.chronicle.databinding.ActivityMainBinding
 import local.oss.chronicle.features.currentlyplaying.CurrentlyPlayingFragment
 import local.oss.chronicle.features.player.MediaPlayerService.Companion.ACTION_PLAYBACK_ERROR
+import local.oss.chronicle.features.player.MediaPlayerService.Companion.EXTRA_IS_OUT_OF_MEMORY
 import local.oss.chronicle.features.player.MediaPlayerService.Companion.PLAYBACK_ERROR_MESSAGE
 import local.oss.chronicle.features.player.MediaServiceConnection
 import local.oss.chronicle.injection.components.ActivityComponent
@@ -48,6 +49,7 @@ import local.oss.chronicle.navigation.Navigator
 import local.oss.chronicle.util.observeEvent
 import timber.log.Timber
 import javax.inject.Inject
+import local.oss.chronicle.core.R as CoreR
 
 @ActivityScope
 class MainActivity : AppCompatActivity() {
@@ -286,8 +288,10 @@ class MainActivity : AppCompatActivity() {
                         val errorMessage =
                             intent.getStringExtra(PLAYBACK_ERROR_MESSAGE)
                                 ?: getString(R.string.playback_error_unknown)
+                        val isOutOfMemory = intent.getBooleanExtra(EXTRA_IS_OUT_OF_MEMORY, false)
                         val userMessage =
                             when {
+                                isOutOfMemory -> getString(CoreR.string.playback_error_out_of_memory)
                                 errorMessage.contains(
                                     "404",
                                 ) -> getString(R.string.playback_error_404)

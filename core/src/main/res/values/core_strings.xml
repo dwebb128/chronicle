@@ -47,4 +47,5 @@
     <dimen name="audiobook_image_width">96dp</dimen>
     <string name="yes">Yes</string>
     <string name="no">No</string>
+    <string name="playback_error_out_of_memory">This book is too large for this device to open. Try splitting it into smaller files on your Plex server.</string>
 </resources>
