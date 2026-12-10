@@ -92,6 +92,13 @@ class PlexAuthCoordinator
              * is dead and the user should start a fresh flow.
              */
             const val RESUME_TIMEOUT_MS = 60_000L
+
+            /**
+             * Longest code that can be a plex.tv/link code. Non-strong PINs have 4-char
+             * codes; the strong PIN used by the browser flow has 25, which plex.tv/link
+             * rejects, so anything longer than this is never shown for manual linking.
+             */
+            const val MAX_MANUAL_CODE_LENGTH = 8
         }
 
         /** The kind of PIN backing the current flow. */
@@ -122,6 +129,14 @@ class PlexAuthCoordinator
         private var activePinMode = PinMode.STRONG
         private var activePinId: Long = -1L
         private var activePinCode: String = ""
+
+        /**
+         * True while a flow resumed via [resumeAuth] is still running (not yet
+         * terminal or reset). Lets the UI replace it with a fresh sign-in.
+         */
+        fun isResumedFlowActive(): Boolean =
+            activePinMode == PinMode.RESUMED &&
+                _state.value.let { it is PlexAuthState.Polling }
 
         private fun activeTimeoutMs(): Long =
             when (activePinMode) {
@@ -341,7 +356,8 @@ class PlexAuthCoordinator
                             // Poll for token via PlexLoginRepo — the ACTIVE pin (strong for
                             // the browser flow, the non-strong manual pin after the user
                             // switched to plex.tv/link).
-                            plexLoginRepo.checkForOAuthAccessToken(activePinId)
+                            val polledPin = plexLoginRepo.checkForOAuthAccessToken(activePinId)
+                            exposeResumedLinkCode(polledPin?.code)
 
                             // Check if login succeeded by inspecting login state
                             val loginState = plexLoginRepo.loginEvent.value?.peekContent()
@@ -365,6 +381,18 @@ class PlexAuthCoordinator
                         delay(pollingInterval)
                     }
                 }
+        }
+
+        /**
+         * A resumed flow starts with no code (it was never persisted). The poll response
+         * for the PIN carries it, so if it is a usable plex.tv/link code (non-strong,
+         * short) surface it in the Polling state; a strong PIN's long code is ignored.
+         */
+        private fun exposeResumedLinkCode(code: String?) {
+            if (activePinMode != PinMode.RESUMED || activePinCode.isNotEmpty()) return
+            if (code.isNullOrEmpty() || code.length > MAX_MANUAL_CODE_LENGTH) return
+            activePinCode = code
+            (_state.value as? PlexAuthState.Polling)?.let { _state.value = it.copy(pinCode = code) }
         }
 
         /**

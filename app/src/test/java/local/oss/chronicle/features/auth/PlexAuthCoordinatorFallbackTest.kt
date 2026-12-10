@@ -46,7 +46,7 @@ class PlexAuthCoordinatorFallbackTest {
         loginEvent.value = Event(IPlexLoginRepo.LoginState.AWAITING_LOGIN_RESULTS)
         every { plexLoginRepo.loginEvent } returns loginEvent
         // Match the CURRENT signature — the coordinator polls with an explicit pin id.
-        coEvery { plexLoginRepo.checkForOAuthAccessToken(any()) } returns Unit
+        coEvery { plexLoginRepo.checkForOAuthAccessToken(any()) } returns null
     }
 
     /**
