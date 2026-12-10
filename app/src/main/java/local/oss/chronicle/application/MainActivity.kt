@@ -28,6 +28,7 @@ import kotlinx.coroutines.withContext
 import local.oss.chronicle.R
 import local.oss.chronicle.application.MainActivityViewModel.BottomSheetState.COLLAPSED
 import local.oss.chronicle.application.MainActivityViewModel.BottomSheetState.EXPANDED
+import local.oss.chronicle.core.R as CoreR
 import local.oss.chronicle.data.local.IBookRepository
 import local.oss.chronicle.data.local.ITrackRepository
 import local.oss.chronicle.data.model.EMPTY_AUDIOBOOK
@@ -306,7 +307,7 @@ class MainActivity : AppCompatActivity() {
                         val isOutOfMemory = intent.getBooleanExtra(EXTRA_IS_OUT_OF_MEMORY, false)
                         val userMessage =
                             when {
-                                isOutOfMemory -> getString(R.string.playback_error_out_of_memory)
+                                isOutOfMemory -> getString(CoreR.string.playback_error_out_of_memory)
                                 errorMessage.contains(
                                     "404",
                                 ) -> getString(R.string.playback_error_404)
@@ -339,11 +340,10 @@ class MainActivity : AppCompatActivity() {
         }
 
     companion object {
-        const val FLAG_OPEN_ACTIVITY_TO_CURRENTLY_PLAYING = "OPEN_ACTIVITY_TO_AUDIOBOOK"
-        const val REQUEST_CODE_OPEN_APP_TO_CURRENTLY_PLAYING = -12
-        const val FLAG_OPEN_ACTIVITY_TO_AUDIOBOOK_WITH_ID = "OPEN_ACTIVITY_TO_AUDIOBOOK_WITH_ID"
-
-        // add audiobook id to this number to avoid repeats
-        const val REQUEST_CODE_PREFIX_OPEN_ACTIVITY_TO_AUDIOBOOK_WITH_ID = -1001110
+        const val FLAG_OPEN_ACTIVITY_TO_CURRENTLY_PLAYING = LaunchFlags.FLAG_OPEN_ACTIVITY_TO_CURRENTLY_PLAYING
+        const val REQUEST_CODE_OPEN_APP_TO_CURRENTLY_PLAYING = LaunchFlags.REQUEST_CODE_OPEN_APP_TO_CURRENTLY_PLAYING
+        const val FLAG_OPEN_ACTIVITY_TO_AUDIOBOOK_WITH_ID = LaunchFlags.FLAG_OPEN_ACTIVITY_TO_AUDIOBOOK_WITH_ID
+        const val REQUEST_CODE_PREFIX_OPEN_ACTIVITY_TO_AUDIOBOOK_WITH_ID =
+            LaunchFlags.REQUEST_CODE_PREFIX_OPEN_ACTIVITY_TO_AUDIOBOOK_WITH_ID
     }
 }
