@@ -24,4 +24,9 @@ class PlaybackErrorUiDeciderTest {
         // EXTRA_IS_RECOVERING = true → a retry is in flight → plain toast only, no action.
         assertThat(PlaybackErrorUiDecider.offersConnectionTest(isRecovering = true)).isFalse()
     }
+
+    @Test
+    fun `out of memory error never offers the connection test action`() {
+        assertThat(PlaybackErrorUiDecider.offersConnectionTest(isRecovering = false, isOutOfMemory = true)).isFalse()
+    }
 }

@@ -15,6 +15,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import local.oss.chronicle.R
 import local.oss.chronicle.application.ChronicleApplication
@@ -39,6 +41,9 @@ class LoginFragment : Fragment() {
     lateinit var viewModelFactory: LoginViewModel.Factory
 
     private lateinit var loginViewModel: LoginViewModel
+
+    /** Single collector of the coordinator's state; replaced, never stacked. */
+    private var authStateJob: Job? = null
 
     private var _binding: OnboardingLoginBinding? = null
     private val binding get() = _binding!!
@@ -75,6 +80,12 @@ class LoginFragment : Fragment() {
             startChromeCustomTabsAuth()
         }
 
+        // Abandons the in-progress sign-in (including a resumed poll) and forgets its
+        // persisted PIN; the coordinator then returns to Idle and login can start afresh.
+        binding.cancelLogin.setOnClickListener {
+            loginViewModel.cancelAndForgetAuth()
+        }
+
         // Manual-linking fallback: creates a NON-strong PIN (plex.tv/link only takes
         // its 4-char code — the strong OAuth PIN's 25-char code is rejected there),
         // shows that code, and opens plex.tv/link in a separate browser task so the
@@ -104,11 +115,7 @@ class LoginFragment : Fragment() {
                 val authStateFlow = loginViewModel.startChromeCustomTabsAuth()
 
                 // Observe auth state changes
-                viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                    authStateFlow.collect { state ->
-                        handleAuthState(state)
-                    }
-                }
+                observeAuthState(authStateFlow)
             } catch (e: Exception) {
                 Timber.e(e, "Error starting Chrome Custom Tabs auth")
                 Toast
@@ -119,6 +126,18 @@ class LoginFragment : Fragment() {
                     ).show()
             }
         }
+    }
+
+    private fun observeAuthState(flow: StateFlow<PlexAuthState>) {
+        authStateJob?.cancel()
+        authStateJob =
+            viewLifecycleOwner.lifecycleScope.launch {
+                viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                    flow.collect { state ->
+                        handleAuthState(state)
+                    }
+                }
+            }
     }
 
     /**
@@ -150,6 +169,14 @@ class LoginFragment : Fragment() {
      */
     private fun handleAuthState(state: PlexAuthState) {
         Timber.d("Auth state changed: $state")
+
+        // Cancel is offered for as long as sign-in is in progress
+        binding.cancelLogin.visibility =
+            if (state is PlexAuthState.WaitingForUser || state is PlexAuthState.Polling) {
+                View.VISIBLE
+            } else {
+                View.GONE
+            }
 
         // Clear the manual-fallback hint whenever we leave the Polling state
         if (state !is PlexAuthState.Polling) {
@@ -228,6 +255,7 @@ class LoginFragment : Fragment() {
                     "Login timed out. Please try again.",
                     Toast.LENGTH_LONG,
                 ).show()
+                loginViewModel.forgetPersistedAuth()
                 loginViewModel.resetAuth()
             }
 
@@ -321,12 +349,6 @@ class LoginFragment : Fragment() {
         }
         Timber.i("Found persisted OAuth PIN id=$persistedPinId — resuming polling after process restart")
         val flow = loginViewModel.resumeAuthWithPersistedPin(persistedPinId)
-        viewLifecycleOwner.lifecycleScope.launch {
-            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                flow.collect { state ->
-                    handleAuthState(state)
-                }
-            }
-        }
+        observeAuthState(flow)
     }
 }

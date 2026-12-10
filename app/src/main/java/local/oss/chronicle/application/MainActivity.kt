@@ -39,6 +39,7 @@ import local.oss.chronicle.data.sources.plex.PlexPrefsRepo
 import local.oss.chronicle.databinding.ActivityMainBinding
 import local.oss.chronicle.features.currentlyplaying.CurrentlyPlayingFragment
 import local.oss.chronicle.features.player.MediaPlayerService.Companion.ACTION_PLAYBACK_ERROR
+import local.oss.chronicle.features.player.MediaPlayerService.Companion.EXTRA_IS_OUT_OF_MEMORY
 import local.oss.chronicle.features.player.MediaPlayerService.Companion.EXTRA_IS_RECOVERING
 import local.oss.chronicle.features.player.MediaPlayerService.Companion.PLAYBACK_ERROR_MESSAGE
 import local.oss.chronicle.features.player.MediaServiceConnection
@@ -302,8 +303,10 @@ class MainActivity : AppCompatActivity() {
                         val errorMessage =
                             intent.getStringExtra(PLAYBACK_ERROR_MESSAGE)
                                 ?: getString(R.string.playback_error_unknown)
+                        val isOutOfMemory = intent.getBooleanExtra(EXTRA_IS_OUT_OF_MEMORY, false)
                         val userMessage =
                             when {
+                                isOutOfMemory -> getString(R.string.playback_error_out_of_memory)
                                 errorMessage.contains(
                                     "404",
                                 ) -> getString(R.string.playback_error_404)
@@ -320,6 +323,7 @@ class MainActivity : AppCompatActivity() {
                         // with a "Run connection test" action so users can self-diagnose.
                         if (PlaybackErrorUiDecider.offersConnectionTest(
                                 intent.getBooleanExtra(EXTRA_IS_RECOVERING, false),
+                                isOutOfMemory,
                             )
                         ) {
                             viewModel.showPlaybackErrorWithAction(userMessage)

@@ -79,8 +79,10 @@ interface IPlexLoginRepo {
      *
      * @param pinId The PIN to poll, or -1 to poll the id persisted in
      *   [PlexPrefsRepo.oAuthTempId] (set by the most recent [postOAuthPin]).
+     * @return The PIN as returned by plex.tv for this poll (so callers can read its
+     *   `code` without a second request), or null if the poll failed.
      */
-    suspend fun checkForOAuthAccessToken(pinId: Long = -1L)
+    suspend fun checkForOAuthAccessToken(pinId: Long = -1L): OAuthResponse?
 }
 
 /**
@@ -141,12 +143,14 @@ class PlexLoginRepo
             )
         }
 
-        override suspend fun checkForOAuthAccessToken(pinId: Long) {
+        override suspend fun checkForOAuthAccessToken(pinId: Long): OAuthResponse? {
             // -1 means "poll the persisted PIN id" (the default for legacy callers).
             val polledPinId = if (pinId != -1L) pinId else plexPrefsRepo.oAuthTempId
+            var polledPin: OAuthResponse? = null
             val authToken =
                 try {
-                    plexLoginService.getAuthPin(polledPinId).authToken ?: ""
+                    polledPin = plexLoginService.getAuthPin(polledPinId)
+                    polledPin.authToken ?: ""
                 } catch (t: Throwable) {
                     // Only clear the persisted PIN ID if that PIN is truly expired (404),
                     // not on transient network errors — and only when we actually polled
@@ -174,6 +178,7 @@ class PlexLoginRepo
                     Timber.e(t, "Failed to load users, cannot proceed to profile")
                 }
             }
+            return polledPin
         }
 
         override fun chooseServer(serverModel: ServerModel) {
@@ -256,8 +261,11 @@ class PlexLoginRepo
         override fun determineLoginState() {
             val token = plexPrefsRepo.accountAuthToken
             val user: PlexUser? = plexPrefsRepo.user
-            val server: ServerModel? = plexPrefsRepo.server
-            val library: PlexLibrary? = plexPrefsRepo.library
+            // The user's choice, not a library sync's temporary in-memory override: this is
+            // evaluated on every launch, and reading the override (server = null) here would route
+            // into the server chooser, which clears the stored choice.
+            val server: ServerModel? = plexPrefsRepo.chosenServer
+            val library: PlexLibrary? = plexPrefsRepo.chosenLibrary
             Timber.i(
                 """Login state: token = $token,
                     |user token = ${user?.authToken},

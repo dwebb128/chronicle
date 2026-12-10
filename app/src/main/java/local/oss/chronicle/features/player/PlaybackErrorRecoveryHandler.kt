@@ -303,6 +303,10 @@ class PlaybackErrorRecoveryHandler(
      * Everything else — decoder init, format errors, source-cached errors, DRM — is terminal.
      */
     fun isRecoverable(error: PlaybackException): Boolean {
+        // An OutOfMemoryError (e.g. parsing a huge MP4 sample table) surfaces as IO_UNSPECIFIED
+        // wrapped in an IOException (Loader.UnexpectedLoaderException), which would otherwise look
+        // like a network error. Retrying only re-parses the file and wastes memory, so it is terminal.
+        if (isOutOfMemory(error)) return false
         return when (error.errorCode) {
             PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
             PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
@@ -349,6 +353,7 @@ class PlaybackErrorRecoveryHandler(
             android.content.Intent(MediaPlayerService.ACTION_PLAYBACK_ERROR).apply {
                 putExtra(MediaPlayerService.PLAYBACK_ERROR_MESSAGE, error.message)
                 putExtra(MediaPlayerService.EXTRA_IS_RECOVERING, isRecovering)
+                putExtra(MediaPlayerService.EXTRA_IS_OUT_OF_MEMORY, isOutOfMemory(error))
             }
         localBroadcastManager.sendBroadcast(intent)
     }

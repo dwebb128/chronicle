@@ -64,6 +64,14 @@ class LoginViewModel(
             authCoordinator = PlexAuthCoordinator(plexLoginRepo, viewModelScope)
         }
 
+        // A resumed poll (after process death) would otherwise swallow this tap:
+        // startAuth ignores calls while a flow is running. Drop the resumed flow and
+        // its stale PIN so the user gets a fresh sign-in.
+        if (authCoordinator!!.isResumedFlowActive()) {
+            cancelAndForgetAuth()
+            authCoordinator!!.reset()
+        }
+
         // Start authentication flow
         return authCoordinator!!.startAuth()
     }
@@ -100,6 +108,23 @@ class LoginViewModel(
      */
     fun cancelAuth() {
         authCoordinator?.cancelAuth()
+    }
+
+    /**
+     * Cancels the in-progress sign-in and forgets the persisted PIN id, so the next
+     * launch does not resume it again.
+     */
+    fun cancelAndForgetAuth() {
+        authCoordinator?.cancelAuth()
+        plexPrefsRepo.oAuthTempId = -1L
+    }
+
+    /**
+     * Forgets the persisted PIN id. Called when sign-in times out: a timed-out PIN is dead, and
+     * resuming it on the next launch would only repeat the wait.
+     */
+    fun forgetPersistedAuth() {
+        plexPrefsRepo.oAuthTempId = -1L
     }
 
     /**

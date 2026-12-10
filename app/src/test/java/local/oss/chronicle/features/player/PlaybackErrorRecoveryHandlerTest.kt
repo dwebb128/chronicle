@@ -126,6 +126,20 @@ class PlaybackErrorRecoveryHandlerTest {
             coVerify(exactly = 1) { refreshCoordinator.refresh() }
         }
 
+    @Test
+    fun `IO_UNSPECIFIED with OutOfMemoryError in cause chain is not retried`() =
+        runTest(dispatcher) {
+            // Mirrors Loader.UnexpectedLoaderException (an IOException) wrapping an OOM.
+            val cause = IOException("Unexpected OutOfMemoryError", OutOfMemoryError("sample table"))
+            val error = networkError(PlaybackException.ERROR_CODE_IO_UNSPECIFIED, cause = cause)
+
+            assertThat(handler.isRecoverable(error)).isFalse()
+            handler.handleError(error)
+            advanceUntilIdle()
+
+            coVerify(exactly = 0) { refreshCoordinator.refresh() }
+        }
+
     // -- Scenario 4 ----------------------------------------------------------------------------
     @Test
     fun `three consecutive network errors trigger exactly two refresh calls`() =
@@ -247,6 +261,24 @@ class PlaybackErrorRecoveryHandlerTest {
             assert(errorIntent!!.getBooleanExtra(MediaPlayerService.EXTRA_IS_RECOVERING, false)) {
                 "expected EXTRA_IS_RECOVERING=true on the initial error broadcast"
             }
+        }
+
+    @Test
+    fun `out of memory error broadcasts IS_OUT_OF_MEMORY=true and IS_RECOVERING=false, others false`() =
+        runTest(dispatcher) {
+            val intents = mutableListOf<android.content.Intent>()
+            every { localBroadcastManager.sendBroadcast(capture(intents)) } returns true
+
+            val oom = IOException("Unexpected OutOfMemoryError", OutOfMemoryError())
+            handler.handleError(networkError(PlaybackException.ERROR_CODE_IO_UNSPECIFIED, cause = oom))
+            handler.handleError(networkError(PlaybackException.ERROR_CODE_DECODER_INIT_FAILED))
+            advanceUntilIdle()
+
+            val first = intents.first { it.action == MediaPlayerService.ACTION_PLAYBACK_ERROR }
+            assertThat(first.getBooleanExtra(MediaPlayerService.EXTRA_IS_OUT_OF_MEMORY, false)).isTrue()
+            assertThat(first.getBooleanExtra(MediaPlayerService.EXTRA_IS_RECOVERING, true)).isFalse()
+            val second = intents.last { it.action == MediaPlayerService.ACTION_PLAYBACK_ERROR }
+            assertThat(second.getBooleanExtra(MediaPlayerService.EXTRA_IS_OUT_OF_MEMORY, true)).isFalse()
         }
 
     @Test

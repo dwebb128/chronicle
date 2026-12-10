@@ -29,6 +29,7 @@
     <string name="login_succeeded">Successfully logged in!</string>
     <string name="login_manual_fallback_hint">Trouble signing in? Open plex.tv/link and enter code: %1$s</string>
     <string name="login_manual_fallback_offer">Trouble signing in? Tap here to link with a code at plex.tv/link instead.</string>
+    <string name="login_cancel">Cancel</string>
     <string name="login_manual_pin_failed">Couldn\'t get a linking code from Plex. Check your connection and try again.</string>
     <string name="login_open_browser_failed">Failed to open browser. Go to plex.tv/link manually.</string>
     <string name="plex_login">Plex Login</string>
@@ -120,6 +121,7 @@
     <string name="playback_error">Playback error: %1$s</string>
     <string name="playback_error_401">Playback error (401): Not authorized</string>
     <string name="playback_error_503">Playback error (503): Server unavailable</string>
+    <string name="playback_error_out_of_memory">This book is too large for this device to open. Try splitting it into smaller files on your Plex server.</string>
     <string name="playback_error_404">Playback error (404): Track not found</string>
     <string name="run_connection_test">Run connection test</string>
     <string name="settings_category_help_diagnostics">Help &amp; Diagnostics</string>

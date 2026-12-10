@@ -64,7 +64,7 @@ class PlexAuthCoordinatorManualPinTest {
         plexLoginRepo = mockk(relaxed = true)
         loginEvent = MutableLiveData(Event(IPlexLoginRepo.LoginState.AWAITING_LOGIN_RESULTS))
         every { plexLoginRepo.loginEvent } returns loginEvent
-        coEvery { plexLoginRepo.checkForOAuthAccessToken(any()) } returns Unit
+        coEvery { plexLoginRepo.checkForOAuthAccessToken(any()) } returns null
         coEvery { plexLoginRepo.postOAuthPin(strong = true) } returns strongPin
         coEvery { plexLoginRepo.postOAuthPin(strong = false) } returns manualPin
     }
@@ -133,6 +133,7 @@ class PlexAuthCoordinatorManualPinTest {
             val pinIdSlot = slot<Long>()
             coEvery { plexLoginRepo.checkForOAuthAccessToken(capture(pinIdSlot)) } answers {
                 polledPinIds.add(pinIdSlot.captured)
+                null
             }
             var manualLinked = false
             coEvery { plexLoginRepo.checkForOAuthAccessToken(manualPin.id) } answers {
@@ -140,6 +141,7 @@ class PlexAuthCoordinatorManualPinTest {
                 if (manualLinked) {
                     loginEvent.value = Event(IPlexLoginRepo.LoginState.LOGGED_IN_FULLY)
                 }
+                null
             }
 
             val flow = coordinator.startAuth()

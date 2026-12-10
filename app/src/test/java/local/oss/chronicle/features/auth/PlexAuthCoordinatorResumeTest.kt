@@ -12,6 +12,7 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import local.oss.chronicle.data.sources.plex.IPlexLoginRepo
+import local.oss.chronicle.data.sources.plex.model.OAuthResponse
 import local.oss.chronicle.util.Event
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -82,6 +83,7 @@ class PlexAuthCoordinatorResumeTest {
                     // the PIN now carries a token, so the repo flips login state.
                     loginEvent.value = Event(IPlexLoginRepo.LoginState.LOGGED_IN_FULLY)
                 }
+                null
             }
 
             // A brand-new coordinator, as constructed after a process restart — its
@@ -118,12 +120,61 @@ class PlexAuthCoordinatorResumeTest {
         }
 
     @Test
+    fun `resumed PIN with a short code in the poll response exposes it in Polling pinCode`() =
+        runCoordinatorTest { coordinator ->
+            coEvery { plexLoginRepo.checkForOAuthAccessToken(any()) } returns
+                OAuthResponse(id = 4242L, clientIdentifier = "c", code = "6Y2D", authToken = null)
+
+            val flow = coordinator.resumeAuth(4242L)
+            runCurrent()
+
+            val polling = flow.value as PlexAuthState.Polling
+            assertEquals("6Y2D", polling.pinCode)
+            assertTrue(polling.shouldShowManualFallback)
+            // Reused the poll response: no extra PIN was created.
+            coVerify(exactly = 0) { plexLoginRepo.postOAuthPin(any()) }
+        }
+
+    @Test
+    fun `resumed PIN with a 25 char strong code does not expose it`() =
+        runCoordinatorTest { coordinator ->
+            coEvery { plexLoginRepo.checkForOAuthAccessToken(any()) } returns
+                OAuthResponse(id = 4242L, clientIdentifier = "c", code = "A".repeat(25), authToken = null)
+
+            val flow = coordinator.resumeAuth(4242L)
+            runCurrent()
+            advanceTimeBy(PlexAuthCoordinator.POLLING_INTERVAL_MS + 100)
+            runCurrent()
+
+            assertEquals("", (flow.value as PlexAuthState.Polling).pinCode)
+        }
+
+    @Test
+    fun `cancel from a resumed poll yields Cancelled and stops polling`() =
+        runCoordinatorTest { coordinator ->
+            coEvery { plexLoginRepo.checkForOAuthAccessToken(any()) } returns null
+            val flow = coordinator.resumeAuth(4242L)
+            runCurrent()
+            assertTrue(coordinator.isResumedFlowActive())
+
+            coordinator.cancelAuth()
+            assertTrue(flow.value is PlexAuthState.Cancelled)
+            assertTrue(!coordinator.isResumedFlowActive())
+
+            coVerify(exactly = 1) { plexLoginRepo.checkForOAuthAccessToken(any()) }
+            advanceTimeBy(PlexAuthCoordinator.POLLING_INTERVAL_MS * 3)
+            runCurrent()
+            coVerify(exactly = 1) { plexLoginRepo.checkForOAuthAccessToken(any()) }
+            assertTrue(flow.value is PlexAuthState.Cancelled)
+        }
+
+    @Test
     fun `resumeAuth on an expired PIN ends in Timeout, not in an infinite poll`() =
         runCoordinatorTest { coordinator ->
             val persistedPinId = 7777L
             // PIN never gains a token (it expired server-side; getAuthPin 404s and the
             // repo keeps returning nothing useful) and login state never flips.
-            coEvery { plexLoginRepo.checkForOAuthAccessToken(any()) } returns Unit
+            coEvery { plexLoginRepo.checkForOAuthAccessToken(any()) } returns null
 
             val flow = coordinator.resumeAuth(persistedPinId)
 

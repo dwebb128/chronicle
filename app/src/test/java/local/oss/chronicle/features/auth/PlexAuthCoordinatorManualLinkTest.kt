@@ -46,7 +46,7 @@ class PlexAuthCoordinatorManualLinkTest {
         loginEvent = MutableLiveData(Event(IPlexLoginRepo.LoginState.AWAITING_LOGIN_RESULTS))
         every { plexLoginRepo.loginEvent } returns loginEvent
         // Match the CURRENT signature — the coordinator polls with an explicit pin id.
-        coEvery { plexLoginRepo.checkForOAuthAccessToken(any()) } returns Unit
+        coEvery { plexLoginRepo.checkForOAuthAccessToken(any()) } returns null
         coEvery { plexLoginRepo.postOAuthPin(any()) } returns
             OAuthResponse(id = 42L, clientIdentifier = "client-x", code = "ABCD", authToken = null)
     }
@@ -97,6 +97,7 @@ class PlexAuthCoordinatorManualLinkTest {
                 if (tokenIssued) {
                     loginEvent.value = Event(IPlexLoginRepo.LoginState.LOGGED_IN_FULLY)
                 }
+                null
             }
 
             val flow = coordinator.startAuth()
