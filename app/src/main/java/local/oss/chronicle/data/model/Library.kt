@@ -6,6 +6,7 @@ import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import local.oss.chronicle.data.sources.plex.model.Connection
+import local.oss.chronicle.util.tokenState
 
 /**
  * Represents a media library within an account.
@@ -89,4 +90,11 @@ data class Library(
      */
     @ColumnInfo(name = "lastConnectionCheckAt")
     val lastConnectionCheckAt: Long? = null,
-)
+) {
+    // Never include [authToken]: instances end up in log messages.
+    override fun toString() =
+        "Library(id=$id, accountId=$accountId, serverId=$serverId, serverName=$serverName, name=$name, " +
+            "type=$type, lastSyncedAt=$lastSyncedAt, itemCount=$itemCount, isActive=$isActive, " +
+            "serverUrl=$serverUrl, authToken=${tokenState(authToken)}, connections=$connections, " +
+            "chosenConnectionUri=$chosenConnectionUri, lastConnectionCheckAt=$lastConnectionCheckAt)"
+}

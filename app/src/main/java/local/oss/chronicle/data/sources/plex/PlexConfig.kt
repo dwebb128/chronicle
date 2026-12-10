@@ -20,6 +20,7 @@ import local.oss.chronicle.util.NetworkState
 import local.oss.chronicle.util.RetryConfig
 import local.oss.chronicle.util.RetryResult
 import local.oss.chronicle.util.getImage
+import local.oss.chronicle.util.redacted
 import local.oss.chronicle.util.toUri
 import local.oss.chronicle.util.withRetry
 import okhttp3.OkHttpClient
@@ -182,26 +183,26 @@ class PlexConfig
 
             // Check if this URL previously returned 404 in this session
             if (failedThumbnailUrls.contains(uriString)) {
-                Timber.d("Skipping thumbnail request for $uriString (cached 404)")
+                Timber.d("Skipping thumbnail request for ${uriString.redacted()} (cached 404)")
                 return null
             }
 
-            Timber.i("Notification thumb uri is: $uri")
+            Timber.i("Notification thumb uri is: ${uri.redacted()}")
             val imagePipeline = Fresco.getImagePipeline()
             return withContext(Dispatchers.IO) {
                 val request = ImageRequest.fromUri(uri)
                 try {
                     val bm = imagePipeline.fetchDecodedImage(request, null).getImage()
-                    Timber.i("Successfully retrieved album art for $thumb")
+                    Timber.i("Successfully retrieved album art for ${thumb.redacted()}")
                     bm
                 } catch (t: Throwable) {
-                    Timber.e("Failed to retrieve album art for $thumb: $t")
+                    Timber.e("Failed to retrieve album art for ${thumb.redacted()}: ${t.redacted()}")
 
                     // Check if this was a 404 error by making a lightweight HEAD request
                     val is404 = checkIf404(uriString)
                     if (is404) {
                         failedThumbnailUrls.add(uriString)
-                        Timber.i("Cached thumbnail 404 for session: $uriString")
+                        Timber.i("Cached thumbnail 404 for session: ${uriString.redacted()}")
                     }
 
                     null
@@ -229,12 +230,12 @@ class PlexConfig
                     response.use {
                         val is404 = it.code == 404
                         if (is404) {
-                            Timber.d("Confirmed 404 for thumbnail: $url")
+                            Timber.d("Confirmed 404 for thumbnail: ${url.redacted()}")
                         }
                         is404
                     }
                 } catch (e: Exception) {
-                    Timber.w("Failed to check thumbnail status for $url: ${e.message}")
+                    Timber.w("Failed to check thumbnail status for ${url.redacted()}: ${e.message.redacted()}")
                     false // Don't cache on network errors, only genuine 404s
                 }
             }
@@ -258,7 +259,7 @@ class PlexConfig
             bookTitle: String,
             downloadLoc: String,
         ): Request {
-            Timber.i("Preparing download request for: ${Uri.parse(toServerString(trackSource))}")
+            Timber.i("Preparing download request for: ${toServerString(trackSource).redacted()}")
             val token = plexPrefsRepo.server?.accessToken ?: plexPrefsRepo.accountAuthToken
             val remoteUri = "${toServerString(trackSource)}?download=1"
             return Request(remoteUri, downloadLoc).apply {
@@ -372,7 +373,7 @@ class PlexConfig
                         if (connectionResult is Success && connectionResult.url != PLACEHOLDER_URL) {
                             url = connectionResult.url
                             _connectionState.postValue(CONNECTED)
-                            Timber.i("Connection success: $url")
+                            Timber.i("Connection success: ${url.redacted()}")
                         } else {
                             _connectionState.postValue(CONNECTION_FAILED)
                         }
@@ -401,7 +402,7 @@ class PlexConfig
                         val success = connectToServerWithRetry(plexMediaService)
                         if (success) {
                             _connectionState.postValue(CONNECTED)
-                            Timber.i("Connection success with retry: $url")
+                            Timber.i("Connection success with retry: ${url.redacted()}")
                         } else {
                             _connectionState.postValue(CONNECTION_FAILED)
                             Timber.e("Connection failed with retry")
@@ -545,8 +546,8 @@ class PlexConfig
 
                 if (connectionResult is Success && connectionResult.url != PLACEHOLDER_URL) {
                     url = connectionResult.url
-                    Timber.d("URL_DEBUG: Connection established - PlexConfig.url set to: $url")
-                    Timber.d("Connection established in ${elapsed}ms to: $url")
+                    Timber.d("URL_DEBUG: Connection established - PlexConfig.url set to: ${url.redacted()}")
+                    Timber.d("Connection established in ${elapsed}ms to: ${url.redacted()}")
                     return true
                 } else {
                     val failure = connectionResult as? Failure
@@ -677,7 +678,7 @@ class PlexConfig
                                     "— bandwidth limited to ~2 Mbps; LAN and direct WAN both unreachable",
                             )
                         }
-                        Timber.d("URL_DEBUG: SELECTED URL (tier=$tierName): ${tierResult.url}")
+                        Timber.d("URL_DEBUG: SELECTED URL (tier=$tierName): ${tierResult.url.redacted()}")
                         return@withTimeoutOrNull tierResult
                     }
                     lastFailure = tierResult as Failure

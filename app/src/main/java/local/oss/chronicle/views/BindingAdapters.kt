@@ -19,6 +19,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import local.oss.chronicle.R
 import local.oss.chronicle.application.Injector
+import local.oss.chronicle.util.redactPlexTokens
+import local.oss.chronicle.util.redacted
 import timber.log.Timber
 
 @BindingAdapter(value = ["srcRounded", "serverConnected", "libraryId"], requireAll = false)
@@ -91,7 +93,7 @@ class UrlQueryCacheKey(private val url: Uri?) : CacheKey {
     }
 
     // Seems to be primarily used for debugging
-    override fun getUriString() = url?.query ?: ""
+    override fun getUriString() = redactPlexTokens(url?.query ?: "")
 
     override fun isResourceIdForDebugging() = false
 
@@ -102,7 +104,7 @@ class UrlQueryCacheKey(private val url: Uri?) : CacheKey {
         other as UrlQueryCacheKey
 
         val isEquals = url?.query == other.url?.query
-        Timber.i("Checking for equality: ${this.url?.query}, ${other.url?.query}, $isEquals")
+        Timber.i("Checking for equality: ${this.url?.query.redacted()}, ${other.url?.query.redacted()}, $isEquals")
 
         return isEquals
     }

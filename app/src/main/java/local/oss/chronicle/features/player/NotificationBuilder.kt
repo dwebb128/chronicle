@@ -33,6 +33,7 @@ import local.oss.chronicle.data.model.NO_AUDIOBOOK_FOUND_ID
 import local.oss.chronicle.data.sources.plex.PlexConfig
 import local.oss.chronicle.features.currentlyplaying.CurrentlyPlaying
 import local.oss.chronicle.injection.scopes.ServiceScope
+import local.oss.chronicle.util.redacted
 import timber.log.Timber
 import javax.inject.Inject
 
@@ -190,7 +191,7 @@ class NotificationBuilder
             val currentBook = currentlyPlaying.book.value
             if (bookTitleBitmapPair?.first != currentBook.id || bookTitleBitmapPair?.second?.isRecycled != false) {
                 val artUri = currentBook.thumb
-                Timber.i("Loading art uri: $artUri")
+                Timber.i("Loading art uri: ${artUri.redacted()}")
                 val largeIcon = plexConfig.getBitmapFromServer(artUri)
                 // ^^^ nullable, but null is expected value for book without artwork ^^^
                 bookTitleBitmapPair = Pair(currentBook.id, largeIcon)

@@ -1,5 +1,7 @@
 package local.oss.chronicle.data.model
 
+import local.oss.chronicle.util.tokenState
+
 /**
  * Represents server connection details for a library.
  * Used by ServerConnectionResolver to route playback requests to the correct server.
@@ -10,4 +12,7 @@ package local.oss.chronicle.data.model
 data class ServerConnection(
     val serverUrl: String?,
     val authToken: String?,
-)
+) {
+    // Never include [authToken]: instances end up in log messages.
+    override fun toString() = "ServerConnection(serverUrl=$serverUrl, authToken=${tokenState(authToken)})"
+}

@@ -24,7 +24,9 @@ import android.support.v4.media.MediaMetadataCompat
 import androidx.media3.datasource.DataSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import local.oss.chronicle.data.sources.plex.PlexPrefsRepo
+import local.oss.chronicle.util.redacted
 import local.oss.chronicle.util.toUri
+import local.oss.chronicle.util.tokenState
 import timber.log.Timber
 import androidx.media3.common.MediaItem as Media3Item
 
@@ -312,7 +314,8 @@ fun List<MediaMetadataCompat>.toMediaSources(
 ): List<ProgressiveMediaSource> {
     return map {
         Timber.i(
-            "Media uri is: ${it.mediaUri}, server auth token is ${plexPrefsRepo.server?.accessToken}, user is ${plexPrefsRepo.accountAuthToken}",
+            "Media uri is: ${it.mediaUri.redacted()}, server token=${tokenState(plexPrefsRepo.server?.accessToken)}, " +
+                "account token=${tokenState(plexPrefsRepo.accountAuthToken)}",
         )
         it.toMediaSource(dataSourceFactory)
     }
