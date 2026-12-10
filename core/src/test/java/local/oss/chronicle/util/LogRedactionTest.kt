@@ -68,6 +68,21 @@ class LogRedactionTest {
     }
 
     @Test
+    fun `keeps null token values visible`() {
+        // A polled PIN without a token yet must stay distinguishable from one that has a token.
+        val json = """{"id":1,"authToken":null,"newRegistration":null}"""
+        assertThat(redactPlexTokens(json)).isEqualTo(json)
+        assertThat(redactPlexTokens("X-Plex-Token=null&a=1")).isEqualTo("X-Plex-Token=null&a=1")
+    }
+
+    @Test
+    fun `redacts a token that merely starts with null`() {
+        val out = redactPlexTokens("""{"authToken":"null-$secretA"}""")
+        assertThat(out).doesNotContain(secretA)
+        assertThat(out).doesNotContain("null-")
+    }
+
+    @Test
     fun `leaves unrelated text untouched`() {
         val text = "GET https://host/library/sections?X-Plex-Client-Identifier=abc&width=1"
         assertThat(redactPlexTokens(text)).isEqualTo(text)

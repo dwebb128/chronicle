@@ -16,14 +16,14 @@ private const val PLEX_TOKEN_NAME = "X-Plex-Token"
 /** `X-Plex-Token=<v>` (query param, plain or percent-encoded) and `X-Plex-Token: <v>` (header / JSON). */
 private val PLEX_TOKEN_REGEX =
     Regex(
-        "($PLEX_TOKEN_NAME[\"']?\\s*(?:=|:|%3D|%3A)\\s*[\"']?)[^&\\s\"'#,;)}]+",
+        "($PLEX_TOKEN_NAME[\"']?\\s*(?:=|:|%3D|%3A)\\s*[\"']?)(?!null(?:[&\\s\"'#,;)}]|$))[^&\\s\"'#,;)}]+",
         RegexOption.IGNORE_CASE,
     )
 
 /** Token-bearing JSON / XML fields such as `"authToken":"<v>"` or `accessToken="<v>"`. */
 private val TOKEN_FIELD_REGEX =
     Regex(
-        "((?:auth|access|authentication|user|server|account)[_-]?token[\"']?\\s*[:=]\\s*[\"']?)[^&\\s\"'#,;)}]+",
+        "((?:auth|access|authentication|user|server|account)[_-]?token[\"']?\\s*[:=]\\s*[\"']?)(?!null(?:[&\\s\"'#,;)}]|$))[^&\\s\"'#,;)}]+",
         RegexOption.IGNORE_CASE,
     )
 
