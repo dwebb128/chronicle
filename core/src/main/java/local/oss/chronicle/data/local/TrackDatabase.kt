@@ -197,6 +197,10 @@ interface TrackDao {
         lastViewedAt: Long,
     )
 
+    /** Zeroes [MediaItemTrack.progress] for [trackIds]; deliberately leaves lastViewedAt alone */
+    @Query("UPDATE MediaItemTrack SET progress = 0 WHERE id IN (:trackIds)")
+    suspend fun resetProgress(trackIds: List<String>)
+
     @Query("DELETE FROM MediaItemTrack")
     fun clear()
 

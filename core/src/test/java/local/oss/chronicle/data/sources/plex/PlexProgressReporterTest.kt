@@ -570,4 +570,21 @@ class PlexProgressReporterTest {
                 .build()
         return HttpException(retrofit2.Response.error<Any>(responseBody, response))
     }
+
+    @Test
+    fun `clearTrackProgress unscrobbles each later track`() =
+        runTest {
+            val service = mock<PlexMediaService>()
+            val factory = mock<ScopedPlexServiceFactory>()
+            val connection = ServerConnection(serverUrl = "http://plex.test", authToken = "t")
+            whenever(factory.getOrCreateService(connection)).thenReturn(service)
+            val reporter =
+                PlexProgressReporter(plexConfig, plexPrefsRepo, serverConnectionResolver, libraryRepository, factory)
+
+            val ok = reporter.clearTrackProgress(connection, listOf("plex:103", "plex:104"))
+
+            assertThat(ok).isTrue()
+            verify(service).unwatched("103")
+            verify(service).unwatched("104")
+        }
 }
