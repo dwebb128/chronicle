@@ -211,6 +211,48 @@ class PlexProgressReporter
         }
 
         /**
+         * Clears the server-side viewOffset of each track in [trackIds] with `/:/unscrobble`.
+         *
+         * Used when the listener moves back to an earlier track: other Plex players (e.g. Music
+         * Assistant) resume from the LAST track that has a non-zero viewOffset, so a stale offset
+         * on a later track would send them forward again. Unscrobble is the documented way to
+         * clear a track's offset (and a later track has not been heard yet, so it is also correct
+         * semantically).
+         *
+         * @return true if every track was cleared; false if any failed (caller may retry)
+         */
+        suspend fun clearTrackProgress(
+            connection: ServerConnection,
+            trackIds: List<String>,
+        ): Boolean {
+            val service = scopedPlexServiceFactory.getOrCreateService(connection)
+            var allCleared = true
+            for (trackId in trackIds) {
+                val numericId = trackId.removePrefix("plex:").toIntOrNull()
+                if (numericId == null) {
+                    Timber.w("Cannot clear progress for invalid track ID: $trackId")
+                    continue
+                }
+                when (
+                    val result =
+                        withRetry(
+                            config = PROGRESS_RETRY_CONFIG,
+                            shouldRetry = { error -> isRetryableError(error) },
+                        ) { _ ->
+                            service.unwatched(numericId.toString())
+                        }
+                ) {
+                    is RetryResult.Success -> Timber.i("Cleared stale server progress for $trackId")
+                    is RetryResult.Failure -> {
+                        Timber.e("Failed to clear server progress for $trackId: ${result.error.message}")
+                        allCleared = false
+                    }
+                }
+            }
+            return allCleared
+        }
+
+        /**
          * Starts a media session on the Plex server and captures play queue item IDs.
          *
          * CRITICAL: The playQueueItemID values from the response are stored in

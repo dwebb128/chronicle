@@ -68,6 +68,13 @@ interface ITrackRepository {
     )
 
     /**
+     * Sets [MediaItemTrack.progress] to 0 for every track in [trackIds], leaving
+     * [MediaItemTrack.lastViewedAt] untouched so the track the listener is on stays the
+     * most recently viewed one.
+     */
+    suspend fun clearTrackProgress(trackIds: List<String>)
+
+    /**
      * Return a [MediaItemTrack] where [MediaItemTrack.id] == [id], or null if no such
      * [MediaItemTrack] exists
      */
@@ -361,6 +368,13 @@ class TrackRepository
                     trackId = trackId,
                     lastViewedAt = lastViewedAt,
                 )
+            }
+        }
+
+        override suspend fun clearTrackProgress(trackIds: List<String>) {
+            if (trackIds.isEmpty()) return
+            withContext(Dispatchers.IO) {
+                trackDao.resetProgress(trackIds)
             }
         }
 

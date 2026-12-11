@@ -13,7 +13,12 @@ import kotlinx.coroutines.test.runTest
 import local.oss.chronicle.data.local.IBookRepository
 import local.oss.chronicle.data.local.ITrackRepository
 import local.oss.chronicle.data.local.PrefsRepo
+import com.google.common.truth.Truth.assertThat
 import local.oss.chronicle.data.model.Audiobook
+import local.oss.chronicle.data.model.Chapter
+import local.oss.chronicle.data.model.EMPTY_CHAPTER
+import local.oss.chronicle.data.model.getActiveTrack
+import local.oss.chronicle.data.model.getProgress
 import local.oss.chronicle.data.model.MediaItemTrack
 import local.oss.chronicle.data.sources.plex.PlexMediaSource
 import local.oss.chronicle.features.currentlyplaying.CurrentlyPlaying
@@ -158,7 +163,8 @@ class ProgressUpdaterTest {
             verify(trackRepository, never()).getBookIdForTrack(any())
             verify(trackRepository, never()).getTrackAsync(any())
             verify(bookRepository, never()).getAudiobookAsync(any())
-            verify(trackRepository, never()).getTracksForAudiobookAsync(any())
+            // (getTracksForAudiobookAsync is intentionally NOT asserted: the stale later-track
+            // progress check reads fresh progress from the DB, once per track change.)
         }
 
     @Test
@@ -491,5 +497,122 @@ class ProgressUpdaterTest {
     private companion object {
         const val ASYNC_TIMEOUT_MS = 5_000L
         const val SETTLE_MS = 300L
+    }
+
+    // ----- Stale later-track progress (Music Assistant interop) -----
+
+    private fun threeTrackBook(
+        t1Progress: Long = 0L,
+        t3Progress: Long = 0L,
+    ): Pair<Audiobook, List<MediaItemTrack>> {
+        val book =
+            Audiobook(
+                id = "plex:100",
+                libraryId = "plex:library:1",
+                source = PlexMediaSource.MEDIA_SOURCE_ID_PLEX,
+                title = "Test Book",
+            )
+        val tracks =
+            listOf(
+                MediaItemTrack(id = "plex:101", parentKey = book.id, index = 1, duration = 60000L, progress = t1Progress),
+                MediaItemTrack(id = "plex:102", parentKey = book.id, index = 2, duration = 60000L),
+                MediaItemTrack(id = "plex:103", parentKey = book.id, index = 3, duration = 60000L, progress = t3Progress),
+            )
+        return book to tracks
+    }
+
+    private fun stubState(
+        book: Audiobook,
+        tracks: List<MediaItemTrack>,
+        currentIndex: Int,
+    ) {
+        whenever(playbackStateController.state).thenReturn(
+            MutableStateFlow(
+                PlaybackState(
+                    audiobook = book,
+                    tracks = tracks,
+                    currentTrackIndex = currentIndex,
+                    currentTrackPositionMs = 5000L,
+                    isPlaying = true,
+                ),
+            ),
+        )
+        whenever(prefsRepo.debugOnlyDisableLocalProgressTracking).thenReturn(false)
+    }
+
+    @Test
+    fun `moving back to an earlier track clears later track progress locally and queues a server clear`() =
+        testScope.runTest {
+            val (book, tracks) = threeTrackBook(t3Progress = 42000L)
+            // DB: track 3 still has stale progress from before the listener moved back to track 1
+            whenever(trackRepository.getTracksForAudiobookAsync(book.id)).thenReturn(tracks)
+            stubState(book, tracks, currentIndex = 0)
+
+            progressUpdater.updateProgress("plex:101", MediaPlayerService.PLEX_STATE_PLAYING, 5000L, false)
+            testScheduler.advanceUntilIdle()
+
+            verify(trackRepository, timeout(5000)).clearTrackProgress(listOf("plex:103"))
+            verify(workManager, timeout(5000)).beginUniqueWork(
+                eq("clear-later-progress-plex:100"),
+                eq(ExistingWorkPolicy.APPEND_OR_REPLACE),
+                any<OneTimeWorkRequest>(),
+            )
+        }
+
+    @Test
+    fun `stale later track clear happens once per track change not every tick`() =
+        testScope.runTest {
+            val (book, tracks) = threeTrackBook(t3Progress = 42000L)
+            whenever(trackRepository.getTracksForAudiobookAsync(book.id)).thenReturn(tracks)
+            stubState(book, tracks, currentIndex = 0)
+
+            repeat(3) {
+                progressUpdater.updateProgress("plex:101", MediaPlayerService.PLEX_STATE_PLAYING, 5000L + it, false)
+            }
+            testScheduler.advanceUntilIdle()
+
+            // updates run on Dispatchers.IO: wait for all three ticks to have been written
+            verify(trackRepository, timeout(5000).times(3)).updateTrackProgress(any(), eq("plex:101"), any())
+            verify(trackRepository, timeout(5000).times(1)).clearTrackProgress(any())
+        }
+
+    @Test
+    fun `earlier tracks and the current track are never cleared`() =
+        testScope.runTest {
+            // Track 1 has progress (earlier than current), nothing after the current track 2
+            val (book, tracks) = threeTrackBook(t1Progress = 60000L)
+            whenever(trackRepository.getTracksForAudiobookAsync(book.id)).thenReturn(tracks)
+            stubState(book, tracks, currentIndex = 1)
+
+            progressUpdater.updateProgress("plex:102", MediaPlayerService.PLEX_STATE_PLAYING, 5000L, false)
+            testScheduler.advanceUntilIdle()
+
+            // wait for the IO-dispatched update to finish before asserting the absence
+            verify(trackRepository, timeout(5000)).updateTrackProgress(any(), eq("plex:102"), any())
+            verify(trackRepository, never()).clearTrackProgress(any())
+        }
+
+    @Test
+    fun `clearing later tracks keeps the current track as the active track`() {
+        val now = 1_700_000_000_000L
+        val (_, tracks) = threeTrackBook(t3Progress = 42000L)
+        val stale = tracks.map { if (it.id == "plex:103") it.copy(lastViewedAt = now - 60_000L) else it }
+        // listener moves back to track 1; the updater writes its progress with a newer lastViewedAt
+        val movedBack = stale.map { if (it.id == "plex:101") it.copy(progress = 5000L, lastViewedAt = now) else it }
+        // the clear zeroes progress but leaves lastViewedAt alone
+        val cleared = movedBack.map { if (it.id == "plex:103") it.copy(progress = 0L) else it }
+
+        assertThat(cleared.getActiveTrack().id).isEqualTo("plex:101")
+        assertThat(cleared.getProgress()).isEqualTo(5000L)
+        assertThat(cleared.first { it.id == "plex:103" }.progress).isEqualTo(0L)
+    }
+
+    @Test
+    fun `resolveTrackPosition is the offset within the whole file not within the chapter`() {
+        // Single-file book: chapter 3 starts 600s into the file; player is 30s into the chapter
+        val chapter = Chapter(uid = 3L, title = "Ch 3", startTimeOffset = 600_000L, endTimeOffset = 900_000L)
+        assertThat(resolveTrackPosition(chapter, 30_000L, 630_000L)).isEqualTo(630_000L)
+        // No chapter: raw track position
+        assertThat(resolveTrackPosition(EMPTY_CHAPTER, 30_000L, 630_000L)).isEqualTo(630_000L)
     }
 }

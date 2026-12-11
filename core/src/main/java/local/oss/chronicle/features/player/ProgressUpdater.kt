@@ -13,6 +13,7 @@ import local.oss.chronicle.data.local.ITrackRepository
 import local.oss.chronicle.data.local.ITrackRepository.Companion.TRACK_NOT_FOUND
 import local.oss.chronicle.data.local.PrefsRepo
 import local.oss.chronicle.data.model.*
+import local.oss.chronicle.data.sources.plex.PlexClearTrackProgressWorker
 import local.oss.chronicle.data.sources.plex.PlexSyncScrobbleWorker
 import local.oss.chronicle.data.sources.plex.model.getDuration
 import local.oss.chronicle.features.currentlyplaying.CurrentlyPlaying
@@ -21,6 +22,7 @@ import local.oss.chronicle.features.player.ProgressUpdater.Companion.NETWORK_CAL
 import timber.log.Timber
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import javax.inject.Inject
 import kotlin.time.Duration.Companion.minutes
 
@@ -67,6 +69,26 @@ interface ProgressUpdater {
     }
 }
 
+/**
+ * Converts the player's chapter-relative position back to an offset within the TRACK (the whole
+ * file for a single-file book with embedded chapters). [Chapter.startTimeOffset] is already an
+ * offset from the start of the containing track, so the sum is track-relative, never
+ * chapter-relative. This is the value sent as `time` to Plex's `/:/timeline`, which must be the
+ * track offset so other players (e.g. Music Assistant) resume at the same spot.
+ *
+ * Falls back to [absoluteTrackPosition] (the player's raw track position) with no chapter.
+ */
+internal fun resolveTrackPosition(
+    chapter: Chapter,
+    chapterRelativePosition: Long,
+    absoluteTrackPosition: Long,
+): Long =
+    if (chapter != EMPTY_CHAPTER && chapterRelativePosition >= 0) {
+        chapter.startTimeOffset + chapterRelativePosition
+    } else {
+        absoluteTrackPosition
+    }
+
 class SimpleProgressUpdater
     @Inject
     constructor(
@@ -101,6 +123,13 @@ class SimpleProgressUpdater
          */
         private val finishedBookIds: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
+        /**
+         * "bookId|trackId" of the last track [clearStaleLaterTrackProgress] ran for. The check only
+         * needs to run when the listener lands on a different track (a backward move), not on every
+         * progress tick.
+         */
+        private val lastStaleCheckKey = AtomicReference<String?>(null)
+
         private val handler = Handler(Looper.getMainLooper())
         private val updateProgressAction = { startRegularProgressUpdates() }
 
@@ -121,15 +150,8 @@ class SimpleProgressUpdater
                 // Get chapter info to convert chapter-relative to absolute
                 val chapter = currentlyPlaying.chapter.value
 
-                // Calculate absolute position: use chapter-relative auto-calculated position + chapter start
-                // Fall back to extras if no valid chapter
                 val playerPosition =
-                    if (chapter != EMPTY_CHAPTER && chapterRelativePosition >= 0) {
-                        chapter.startTimeOffset + chapterRelativePosition
-                    } else {
-                        // No chapter or invalid chapter-relative position: use absolute from extras
-                        absolutePositionFromExtras
-                    }
+                    resolveTrackPosition(chapter, chapterRelativePosition, absolutePositionFromExtras)
                 val isPlaying = controller.playbackState?.isPlaying != false
                 val playbackState = controller.playbackState?.state
 
@@ -176,15 +198,8 @@ class SimpleProgressUpdater
             // Get chapter info to convert chapter-relative to absolute
             val chapter = currentlyPlaying.chapter.value
 
-            // Calculate absolute position: use chapter-relative auto-calculated position + chapter start
-            // Fall back to extras if no valid chapter
             val playerPosition =
-                if (chapter != EMPTY_CHAPTER && chapterRelativePosition >= 0) {
-                    chapter.startTimeOffset + chapterRelativePosition
-                } else {
-                    // No chapter or invalid chapter-relative position: use absolute from extras
-                    absolutePositionFromExtras
-                }
+                resolveTrackPosition(chapter, chapterRelativePosition, absolutePositionFromExtras)
             updateProgress(
                 currentTrack,
                 playbackState,
@@ -307,6 +322,10 @@ class SimpleProgressUpdater
                     )
                 }
 
+                if (!prefsRepo.debugOnlyDisableLocalProgressTracking) {
+                    clearStaleLaterTrackProgress(bookId, trackId, book.libraryId)
+                }
+
                 // Update server once every [networkCallFrequency] calls, or when manual updates
                 // have been specifically requested
                 if (forceNetworkUpdate || tickCounter % NETWORK_CALL_FREQUENCY == 0L) {
@@ -319,6 +338,50 @@ class SimpleProgressUpdater
                         libraryId = book.libraryId,
                     )
                 }
+            }
+        }
+
+        /**
+         * Other Plex players (Music Assistant) resume from the LAST track, in disc/index order,
+         * with a non-zero viewOffset, while Chronicle resumes from the most recently viewed track.
+         * When the listener moves back to [trackId] and a later track still has progress, the two
+         * disagree, so zero the later tracks locally (lastViewedAt untouched, so [getActiveTrack]
+         * still picks [trackId]) and queue a server-side clear. Runs once per track change; best
+         * effort and never blocks playback. The queued work has a network constraint, so it also
+         * covers the offline case.
+         */
+        private suspend fun clearStaleLaterTrackProgress(
+            bookId: String,
+            trackId: String,
+            libraryId: String,
+        ) {
+            val key = "$bookId|$trackId"
+            if (lastStaleCheckKey.getAndSet(key) == key) return
+            try {
+                val sortedTracks = trackRepository.getTracksForAudiobookAsync(bookId).sorted()
+                val later =
+                    sortedTracks
+                        .dropWhile { it.id != trackId }
+                        .drop(1)
+                        .filter { it.progress > 0L }
+                        .map { it.id }
+                if (later.isEmpty()) return
+                Timber.i("Clearing stale progress on ${later.size} track(s) after $trackId in $bookId")
+                trackRepository.clearTrackProgress(later)
+                if (libraryId.isEmpty()) return
+                val constraints = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
+                val request =
+                    OneTimeWorkRequestBuilder<PlexClearTrackProgressWorker>()
+                        .setInputData(PlexClearTrackProgressWorker.makeWorkerData(later, libraryId))
+                        .setConstraints(constraints)
+                        .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, WorkRequest.MIN_BACKOFF_MILLIS, TimeUnit.MILLISECONDS)
+                        .build()
+                val uniqueName = "clear-later-progress-$bookId"
+                workManager.beginUniqueWork(uniqueName, ExistingWorkPolicy.APPEND_OR_REPLACE, request).enqueue()
+            } catch (e: Exception) {
+                // Best effort: allow a retry on the next tick
+                lastStaleCheckKey.compareAndSet(key, null)
+                Timber.w(e, "Failed to clear stale later-track progress for $bookId")
             }
         }
 
