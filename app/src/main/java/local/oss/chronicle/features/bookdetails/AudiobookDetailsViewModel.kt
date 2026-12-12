@@ -266,8 +266,8 @@ class AudiobookDetailsViewModel(
             chapters,
             tracks,
         ) { _chapters: List<Chapter>?, _tracks: List<MediaItemTrack>? ->
-            Timber.i("Cached chapters: $_chapters")
-            Timber.i("Cached progress: ${_tracks?.getProgress()}")
+            Timber.d("Cached chapters: ${_chapters?.size}")
+            Timber.d("Cached progress: ${_tracks?.getProgress()}")
 
             if (_tracks != null && _chapters != null && _tracks.isNotEmpty()) {
                 val activeTrack = _tracks.getActiveTrack()
@@ -283,7 +283,7 @@ class AudiobookDetailsViewModel(
         currentlyPlaying.chapter.combine(
             cachedChapter,
         ) { activeChapter: Chapter, cachedChapter: Chapter ->
-            Timber.i("Cached: $cachedChapter, active: $activeChapter")
+            Timber.d("Cached chapter: ${cachedChapter.index}, active: ${activeChapter.index}")
             // Prefer activeChapter from live playback if it's valid and for the same book
             // Don't check trackId because single-track audiobooks have all chapters with same trackId
             if (activeChapter != EMPTY_CHAPTER && activeChapter.bookId == cachedChapter.bookId) {

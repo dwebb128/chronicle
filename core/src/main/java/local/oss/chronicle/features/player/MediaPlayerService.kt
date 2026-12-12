@@ -11,6 +11,7 @@ import android.content.IntentFilter
 import android.content.SharedPreferences
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.support.v4.media.MediaBrowserCompat
 import android.support.v4.media.MediaDescriptionCompat
 import android.support.v4.media.MediaMetadataCompat
@@ -19,6 +20,8 @@ import android.support.v4.media.session.MediaSessionCompat
 import android.support.v4.media.session.PlaybackStateCompat
 import android.view.KeyEvent
 import android.view.KeyEvent.KEYCODE_MEDIA_STOP
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.IntentCompat
 import androidx.lifecycle.Observer
 import androidx.localbroadcastmanager.content.LocalBroadcastManager
@@ -30,7 +33,9 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
+import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import kotlinx.coroutines.*
 import local.oss.chronicle.core.BuildConfig
 import local.oss.chronicle.core.R
@@ -163,6 +168,21 @@ class MediaPlayerService :
          * "Reconnecting…" affordance on receipt.
          */
         const val ACTION_PLAYBACK_RECOVERED = "playback recovered action intent"
+
+        /**
+         * Local broadcast: a stream has been stalled for about a minute and a downloaded copy can
+         * take over. The UI asks the user; accepting sends [ACTION_PLAY_LOCAL_FALLBACK] back.
+         */
+        const val ACTION_OFFER_LOCAL_FALLBACK = "local.oss.chronicle.OFFER_LOCAL_FALLBACK"
+
+        /**
+         * Accepts the offer: switch the stalled stream to downloaded files. Sent as a local
+         * broadcast from the app UI, or as a service intent action from the notification.
+         */
+        const val ACTION_PLAY_LOCAL_FALLBACK = "local.oss.chronicle.PLAY_LOCAL_FALLBACK"
+
+        private const val LOCAL_FALLBACK_NOTIFICATION = 0xb3222a
+        private const val STALL_TICK_MS = 1_000L
 
         /**
          * Key for storing absolute track position in PlaybackStateCompat extras.
@@ -316,6 +336,10 @@ class MediaPlayerService :
         localBroadcastManager.registerReceiver(
             sleepTimerBroadcastReceiver,
             IntentFilter(SleepTimer.ACTION_SLEEP_TIMER_CHANGE),
+        )
+        localBroadcastManager.registerReceiver(
+            localFallbackAcceptedReceiver,
+            IntentFilter(ACTION_PLAY_LOCAL_FALLBACK),
         )
 
         invalidatePlaybackParams()
@@ -752,6 +776,9 @@ class MediaPlayerService :
         plexConfig.connectionState.removeObserver(serverChangedListener)
         prefsRepo.unregisterPrefsListener(prefsListener)
         localBroadcastManager.unregisterReceiver(sleepTimerBroadcastReceiver)
+        localBroadcastManager.unregisterReceiver(localFallbackAcceptedReceiver)
+        stallWatchJob?.cancel()
+        cancelLocalFallbackOffer()
         sleepTimer.cancel()
 
         mediaSession.run {
@@ -795,6 +822,10 @@ class MediaPlayerService :
     ): Int {
         // No need to parse actions if none were provided
         Timber.i("Start command!")
+
+        if (intent?.action == ACTION_PLAY_LOCAL_FALLBACK) {
+            acceptLocalFallback()
+        }
 
         // Handle intents sent from notification clicks as media button events
         val ke: KeyEvent? =
@@ -1143,6 +1174,7 @@ class MediaPlayerService :
                     playbackStateController.updatePlayingState(playWhenReady)
                 }
                 updateSessionPlaybackState()
+                updateStallWatch()
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -1218,6 +1250,7 @@ class MediaPlayerService :
                     recoveryHandler.onPlayerReady()
                 }
                 updateSessionPlaybackState()
+                updateStallWatch()
                 if (playbackState != Player.STATE_ENDED) {
                     return
                 }
@@ -1304,6 +1337,150 @@ class MediaPlayerService :
         }
     }
 
+    private val stallWatchdog = PlaybackStallWatchdog()
+    private var stallWatchJob: Job? = null
+
+    /** Whether a downloaded copy can take over the current stall; computed off the main thread. */
+    @Volatile
+    private var localFallbackAvailable = false
+
+    private val localFallbackAcceptedReceiver =
+        object : BroadcastReceiver() {
+            override fun onReceive(
+                context: Context,
+                intent: Intent,
+            ) {
+                acceptLocalFallback()
+            }
+        }
+
+    private fun isStalled(player: Player) = player.playbackState == Player.STATE_BUFFERING && player.playWhenReady
+
+    private fun isStreaming(player: Player): Boolean {
+        val scheme =
+            player.currentMediaItem
+                ?.localConfiguration
+                ?.uri
+                ?.scheme
+        return scheme == "http" || scheme == "https"
+    }
+
+    /**
+     * Starts or stops the [PlaybackStallWatchdog] tick loop. Called on every play/pause and
+     * playback-state change, so the loop only runs while the player is buffering with play
+     * pressed: a few seconds at most in normal use.
+     */
+    private fun updateStallWatch() {
+        val player = currentPlayer ?: return
+        if (!isStalled(player)) {
+            if (stallWatchJob != null) {
+                stallWatchJob?.cancel()
+                stallWatchJob = null
+                stallWatchdog.reset()
+                localFallbackAvailable = false
+                cancelLocalFallbackOffer()
+            }
+            return
+        }
+        if (stallWatchJob?.isActive == true) return
+        localFallbackAvailable = false
+        stallWatchJob =
+            serviceScope.launch(Injector.get().unhandledExceptionHandler()) {
+                launch { localFallbackAvailable = checkLocalFallbackAvailable(player) }
+                while (isActive) {
+                    val p = currentPlayer ?: break
+                    val action =
+                        stallWatchdog.onTick(
+                            nowMs = SystemClock.elapsedRealtime(),
+                            isStalled = isStalled(p),
+                            isStreaming = isStreaming(p),
+                            bufferedPositionMs = p.bufferedPosition,
+                            hasLocalFallback = localFallbackAvailable,
+                        )
+                    when (action) {
+                        PlaybackStallWatchdog.Action.REBUILD_STREAM -> {
+                            Timber.w(
+                                "[StallWatchdog] No data for ${stallWatchdog.stallDurationMs(SystemClock.elapsedRealtime()) / 1000}s " +
+                                    "at position=${p.currentPosition}, host=${hostOf(p)}; rebuilding stream",
+                            )
+                            recoveryHandler.rebuildAfterStall()
+                        }
+                        PlaybackStallWatchdog.Action.OFFER_LOCAL_FALLBACK -> {
+                            Timber.w("[StallWatchdog] Stream still stalled; offering the downloaded copy")
+                            offerLocalFallback()
+                        }
+                        PlaybackStallWatchdog.Action.NONE -> Unit
+                    }
+                    delay(STALL_TICK_MS)
+                }
+            }
+    }
+
+    private fun hostOf(player: Player): String =
+        player.currentMediaItem
+            ?.localConfiguration
+            ?.uri
+            ?.host ?: "none"
+
+    /**
+     * Whether the current track has a downloaded file that covers the current position (see
+     * [LocalFallbackPolicy]). Reads the track from the DB, so runs on IO.
+     */
+    private suspend fun checkLocalFallbackAvailable(player: Player): Boolean {
+        val trackId = player.currentMediaItem?.mediaId?.takeUnless { it.isEmpty() || it == MediaItem.DEFAULT_MEDIA_ID }
+        val positionMs = player.currentPosition
+        if (trackId == null) return false
+        return withContext(Dispatchers.IO) {
+            val track = trackRepository.getTrackAsync(trackId) ?: return@withContext false
+            val file = localFileFor(track) ?: return@withContext false
+            val ok = LocalFallbackPolicy.canServePosition(positionMs, track.duration, track.size, file.length())
+            Timber.i(
+                "[StallWatchdog] Local fallback for track ${track.id}: ${if (ok) "available" else "not usable"} " +
+                    "(${file.length()} of ${track.size} bytes on disk)",
+            )
+            ok
+        }
+    }
+
+    /** Asks the user (snackbar in the app, notification otherwise) whether to play the download. */
+    private fun offerLocalFallback() {
+        localBroadcastManager.sendBroadcast(Intent(ACTION_OFFER_LOCAL_FALLBACK))
+        val notificationManager = NotificationManagerCompat.from(this)
+        if (!notificationManager.areNotificationsEnabled()) return
+        val acceptIntent =
+            PendingIntent.getService(
+                this,
+                LOCAL_FALLBACK_NOTIFICATION,
+                Intent(this, MediaPlayerService::class.java).setAction(ACTION_PLAY_LOCAL_FALLBACK),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+        val notification =
+            NotificationCompat
+                .Builder(this, NOW_PLAYING_CHANNEL)
+                .setSmallIcon(R.drawable.ic_notification_icon_paused)
+                .setContentTitle(getString(R.string.local_fallback_title))
+                .setContentText(getString(R.string.local_fallback_message))
+                .setContentIntent(acceptIntent)
+                .addAction(0, getString(R.string.local_fallback_action), acceptIntent)
+                .setAutoCancel(true)
+                .build()
+        try {
+            notificationManager.notify(LOCAL_FALLBACK_NOTIFICATION, notification)
+        } catch (e: SecurityException) {
+            Timber.w(e, "[StallWatchdog] Not allowed to post the fallback notification")
+        }
+    }
+
+    private fun cancelLocalFallbackOffer() {
+        NotificationManagerCompat.from(this).cancel(LOCAL_FALLBACK_NOTIFICATION)
+    }
+
+    private fun acceptLocalFallback() {
+        cancelLocalFallbackOffer()
+        Timber.i("[StallWatchdog] User chose the downloaded copy")
+        recoveryHandler.switchToLocalFiles()
+    }
+
     /**
      * Constructs the [PlaybackErrorRecoveryHandler] used by `onPlayerError`. Built lazily so that
      * Dagger injection has run and [currentPlayer] is wired before any field is dereferenced.
@@ -1361,49 +1538,6 @@ class MediaPlayerService :
                 }
             }
 
-        val rebuilder =
-            PlaybackErrorRecoveryHandler.MediaSourceRebuilder { item ->
-                // The handler rebuilds EVERY queued item (a book is one MediaItem per file), so
-                // resolve the track from the item's own mediaId, falling back to the session
-                // metadata only when the item carries no usable id.
-                val itemTrackId = item?.mediaId?.takeUnless { it.isEmpty() || it == MediaItem.DEFAULT_MEDIA_ID }
-                val trackId = itemTrackId ?: mediaController.metadata?.id
-                if (trackId.isNullOrEmpty() || trackId == TRACK_NOT_FOUND) {
-                    Timber.w("[PlaybackRecovery] rebuild: no trackId for item=$item; aborting")
-                    return@MediaSourceRebuilder null
-                }
-                val track =
-                    withContext(Dispatchers.IO) {
-                        trackRepository.getTrackAsync(trackId)
-                    }
-                if (track == null) {
-                    Timber.w("[PlaybackRecovery] rebuild: trackId=$trackId not found in repository")
-                    return@MediaSourceRebuilder null
-                }
-                // getTrackSource() consults MediaItemTrack.streamingUrlCache first (cleared by the
-                // refresh routine just above) and otherwise calls serverConnectionResolver.resolve
-                // which now points at the freshly-probed connection.
-                val freshUrl = track.getTrackSource()
-                Timber.i("[PlaybackRecovery] Rebuilding MediaSource for track=$trackId url=${freshUrl.redacted()}")
-
-                // Re-pin the library context on the data source factory so the per-library token
-                // cache is refreshed (resolve() may have updated it).
-                plexDataSourceFactory.currentLibraryId = track.libraryId
-
-                // Preserve the queued item's metadata (tag, artwork, …) so session/notification
-                // state survives the rebuild; only the URI is re-resolved.
-                val rebuiltItem =
-                    (item ?: MediaItem.Builder().setMediaId(track.id).build())
-                        .buildUpon()
-                        .setUri(freshUrl)
-                        .build()
-
-                val dataSourceFactory =
-                    androidx.media3.datasource.DefaultDataSource.Factory(applicationContext, plexDataSourceFactory)
-                androidx.media3.exoplayer.source.ProgressiveMediaSource.Factory(dataSourceFactory)
-                    .createMediaSource(rebuiltItem)
-            }
-
         val handler =
             PlaybackErrorRecoveryHandler(
                 connectionRefreshCoordinator = connectionRefreshCoordinator,
@@ -1411,13 +1545,70 @@ class MediaPlayerService :
                 localBroadcastManager = localBroadcastManager,
                 scope = serviceScope,
                 playerHandle = playerHandle,
-                mediaSourceRebuilder = rebuilder,
+                mediaSourceRebuilder = sourceRebuilder(preferLocalFile = false),
+                localSourceRebuilder = sourceRebuilder(preferLocalFile = true),
             )
         // Wire the network-change re-arm so a Wi-Fi -> cellular handover can't permanently
         // exhaust the recovery budget (leaving the player dead until app restart).
         connectionRefreshCoordinator.onNetworkChangedListener = handler::onNetworkChanged
         return handler
     }
+
+    /**
+     * Rebuilds one queued item's source. With [preferLocalFile], a downloaded file is used if it
+     * exists at all, even one shorter than Plex reports: the user chose it over a stalled
+     * stream, and [LocalFallbackPolicy] already checked it covers the current position.
+     */
+    private fun sourceRebuilder(preferLocalFile: Boolean) =
+        PlaybackErrorRecoveryHandler.MediaSourceRebuilder { item ->
+            // The handler rebuilds EVERY queued item (a book is one MediaItem per file), so
+            // resolve the track from the item's own mediaId, falling back to the session
+            // metadata only when the item carries no usable id.
+            val itemTrackId = item?.mediaId?.takeUnless { it.isEmpty() || it == MediaItem.DEFAULT_MEDIA_ID }
+            val trackId = itemTrackId ?: mediaController.metadata?.id
+            if (trackId.isNullOrEmpty() || trackId == TRACK_NOT_FOUND) {
+                Timber.w("[PlaybackRecovery] rebuild: no trackId for item=$item; aborting")
+                return@MediaSourceRebuilder null
+            }
+            val track =
+                withContext(Dispatchers.IO) {
+                    trackRepository.getTrackAsync(trackId)
+                }
+            if (track == null) {
+                Timber.w("[PlaybackRecovery] rebuild: trackId=$trackId not found in repository")
+                return@MediaSourceRebuilder null
+            }
+            // getTrackSource() consults MediaItemTrack.streamingUrlCache first (cleared by the
+            // refresh routine just above) and otherwise calls serverConnectionResolver.resolve
+            // which now points at the freshly-probed connection.
+            val localFile = if (preferLocalFile) localFileFor(track) else null
+            val freshUrl = localFile?.toURI()?.toString() ?: track.getTrackSource()
+            Timber.i("[PlaybackRecovery] Rebuilding MediaSource for track=$trackId url=${freshUrl.redacted()}")
+
+            // Re-pin the library context on the data source factory so the per-library token
+            // cache is refreshed (resolve() may have updated it).
+            plexDataSourceFactory.currentLibraryId = track.libraryId
+
+            // Preserve the queued item's metadata (tag, artwork, …) so session/notification
+            // state survives the rebuild; only the URI is re-resolved.
+            val rebuiltItem =
+                (item ?: MediaItem.Builder().setMediaId(track.id).build())
+                    .buildUpon()
+                    .setUri(freshUrl)
+                    .build()
+
+            val dataSourceFactory =
+                DefaultDataSource.Factory(applicationContext, plexDataSourceFactory)
+            ProgressiveMediaSource
+                .Factory(dataSourceFactory)
+                .createMediaSource(rebuiltItem)
+        }
+
+    /** The track's downloaded file if one exists and isn't empty, complete or not. */
+    private fun localFileFor(track: MediaItemTrack): java.io.File? =
+        java.io
+            .File(prefsRepo.cachedMediaDir, track.getCachedFileName())
+            .takeIf { it.exists() && it.length() > 0L }
 
     /**
      * Sends an immediate progress update to Plex when playback pauses.

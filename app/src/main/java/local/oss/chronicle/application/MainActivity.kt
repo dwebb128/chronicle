@@ -39,7 +39,9 @@ import local.oss.chronicle.data.sources.plex.PlexConfig
 import local.oss.chronicle.data.sources.plex.PlexPrefsRepo
 import local.oss.chronicle.databinding.ActivityMainBinding
 import local.oss.chronicle.features.currentlyplaying.CurrentlyPlayingFragment
+import local.oss.chronicle.features.player.MediaPlayerService.Companion.ACTION_OFFER_LOCAL_FALLBACK
 import local.oss.chronicle.features.player.MediaPlayerService.Companion.ACTION_PLAYBACK_ERROR
+import local.oss.chronicle.features.player.MediaPlayerService.Companion.ACTION_PLAY_LOCAL_FALLBACK
 import local.oss.chronicle.features.player.MediaPlayerService.Companion.EXTRA_IS_OUT_OF_MEMORY
 import local.oss.chronicle.features.player.MediaPlayerService.Companion.EXTRA_IS_RECOVERING
 import local.oss.chronicle.features.player.MediaPlayerService.Companion.PLAYBACK_ERROR_MESSAGE
@@ -254,7 +256,10 @@ class MainActivity : AppCompatActivity() {
     override fun onStart() {
         super.onStart()
         Timber.i("MainActivity onStart()")
-        localBroadcastManager.registerReceiver(onPlaybackError, IntentFilter(ACTION_PLAYBACK_ERROR))
+        localBroadcastManager.registerReceiver(
+            onPlaybackError,
+            IntentFilter(ACTION_PLAYBACK_ERROR).apply { addAction(ACTION_OFFER_LOCAL_FALLBACK) },
+        )
     }
 
     override fun onStop() {
@@ -300,6 +305,7 @@ class MainActivity : AppCompatActivity() {
                 intent: Intent,
             ) {
                 when (intent.action) {
+                    ACTION_OFFER_LOCAL_FALLBACK -> showLocalFallbackPrompt()
                     ACTION_PLAYBACK_ERROR -> {
                         val errorMessage =
                             intent.getStringExtra(PLAYBACK_ERROR_MESSAGE)
@@ -339,7 +345,21 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+    /**
+     * The stream has been stalled for about a minute and a downloaded copy can take over: ask
+     * before switching, since the download may be an older version of the book.
+     */
+    private fun showLocalFallbackPrompt() {
+        Snackbar
+            .make(findViewById(android.R.id.content), getString(CoreR.string.local_fallback_message), LOCAL_FALLBACK_PROMPT_MS)
+            .setAction(CoreR.string.local_fallback_action) {
+                localBroadcastManager.sendBroadcast(Intent(ACTION_PLAY_LOCAL_FALLBACK))
+            }.show()
+    }
+
     companion object {
+        private const val LOCAL_FALLBACK_PROMPT_MS = 20_000
+
         const val FLAG_OPEN_ACTIVITY_TO_CURRENTLY_PLAYING = LaunchFlags.FLAG_OPEN_ACTIVITY_TO_CURRENTLY_PLAYING
         const val REQUEST_CODE_OPEN_APP_TO_CURRENTLY_PLAYING = LaunchFlags.REQUEST_CODE_OPEN_APP_TO_CURRENTLY_PLAYING
         const val FLAG_OPEN_ACTIVITY_TO_AUDIOBOOK_WITH_ID = LaunchFlags.FLAG_OPEN_ACTIVITY_TO_AUDIOBOOK_WITH_ID

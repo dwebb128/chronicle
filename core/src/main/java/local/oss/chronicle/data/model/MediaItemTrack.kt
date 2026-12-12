@@ -279,8 +279,14 @@ data class MediaItemTrack(
         val cachedMediaDir = if (cached) Injector.get().prefsRepo().cachedMediaDir else null
         return if (cachedMediaDir != null && isCachedFileComplete(cachedMediaDir)) {
             // Use local file if downloaded
+            Timber.d("Track $id source: downloaded file")
             File(cachedMediaDir, getCachedFileName()).toURI().toString()
         } else {
+            // Say why the download isn't used: a book the user downloaded that still streams
+            // (e.g. the file was replaced on the server, so the local copy fails the size
+            // check) is otherwise indistinguishable from one that was never downloaded.
+            val streamReason = if (cached) "downloaded file missing or incomplete" else "not downloaded"
+            Timber.i("Track $id source: stream ($streamReason)")
             // Check for pre-resolved streaming URL (bandwidth-aware)
             streamingUrlCache[id]?.let { resolvedUrl ->
                 Timber.d("Using pre-resolved streaming URL for track $id")

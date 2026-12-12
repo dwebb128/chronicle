@@ -50,5 +50,8 @@
     <string name="auto_error_connection_timeout">Connection timeout - please check your network</string>
     <string name="error_not_logged_in_voice">Please log in to Chronicle first</string>
     <string name="auto_error_complete_required_steps_on_phone">Please complete the required steps on you phone before continuing here</string>
+    <string name="local_fallback_title">Server not responding</string>
+    <string name="local_fallback_message">Play the downloaded copy of this book instead? It may differ from the version on the server.</string>
+    <string name="local_fallback_action">Play download</string>
     <string name="playback_error_out_of_memory">This book is too large for this device to open. Try splitting it into smaller files on your Plex server.</string>
 </resources>

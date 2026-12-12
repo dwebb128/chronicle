@@ -83,7 +83,7 @@ class ChapterRepository
                         if (BuildConfig.DEBUG) {
                             // prevent networkChapters from toString()ing and being slow even if timber
                             // tree isn't attached in the release build
-                            Timber.i("Network chapters: $networkChapters")
+                            Timber.d("Network chapters: ${networkChapters?.size}")
                         }
                         // If no chapters for this track, make a chapter from the current track
                         networkChapters?.map { plexChapter ->
