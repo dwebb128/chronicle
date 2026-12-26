@@ -501,6 +501,24 @@ class BookRepository
             }
         }
 
+        /**
+         * Stores [chapters] on the book when the chapters loaded but the book's metadata didn't.
+         * Without this they only reached the book together with the metadata, so a failed
+         * metadata request left the book with no chapters (one long chapter per file).
+         */
+        private fun saveChaptersOnly(
+            bookId: String,
+            chapters: List<Chapter>,
+        ) {
+            if (chapters.isEmpty()) return
+            try {
+                bookDao.updateChapters(bookId, ChapterListConverter().toString(chapters))
+                Timber.i("Saved ${chapters.size} chapters for book $bookId without a metadata update")
+            } catch (e: Exception) {
+                Timber.e(e, "Failed to save chapters for book $bookId")
+            }
+        }
+
         override suspend fun syncAudiobook(
             audiobook: Audiobook,
             tracks: List<MediaItemTrack>,
@@ -509,9 +527,11 @@ class BookRepository
             Timber.i(
                 "Loading chapter data. Book ID is ${audiobook.id}, it is ${
                     if (audiobook.isCached) "cached" else "uncached"
-                }, tracks are $tracks",
+                }, ${tracks.size} tracks",
             )
-            withContext(Dispatchers.IO) {
+            // The block's value is the result: `return@withContext false` on a failure used to
+            // leave only the block, and the function returned true regardless.
+            return withContext(Dispatchers.IO) {
                 // Delegate chapter loading to ChapterRepository (library-aware)
                 try {
                     chapterRepository.loadChapterData(audiobook.id, audiobook.isCached, tracks)
@@ -537,9 +557,13 @@ class BookRepository
                 val networkBook =
                     try {
                         val retrievedBook = fetchBookAsync(audiobook.id, audiobook.libraryId)
-                        retrievedBook ?: return@withContext false
+                        retrievedBook ?: run {
+                            saveChaptersOnly(audiobook.id, chapters)
+                            return@withContext false
+                        }
                     } catch (t: Throwable) {
                         Timber.e("Failed to load audiobook update: $t")
+                        saveChaptersOnly(audiobook.id, chapters)
                         return@withContext false
                     }
 
@@ -554,8 +578,8 @@ class BookRepository
                         chapters = chapters,
                     )
                 bookDao.update(merged)
+                true
             }
-            return true
         }
 
         override suspend fun fetchBookAsync(
