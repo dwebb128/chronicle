@@ -16,6 +16,7 @@ import local.oss.chronicle.data.sources.plex.ScopedPlexServiceFactory
 import local.oss.chronicle.data.sources.plex.ServerConnectionResolver
 import local.oss.chronicle.data.sources.plex.model.MediaType
 import local.oss.chronicle.data.sources.plex.model.asTrackList
+import local.oss.chronicle.data.sources.plex.withConnection
 import timber.log.Timber
 import java.io.File
 import javax.inject.Inject
@@ -219,22 +220,21 @@ class TrackRepository
                 // Extract numeric ID from "plex:{id}" format
                 val numericId = bookId.removePrefix("plex:").toIntOrNull() ?: return@withContext emptyList()
 
-                // Resolve the server connection for this library
-                val connection = serverConnectionResolver.resolve(libraryId)
-
-                // Validate connection has required fields
-                if (connection.serverUrl == null || connection.authToken == null) {
-                    Timber.e("No valid server connection for library $libraryId (book $bookId)")
-                    return@withContext emptyList()
-                }
-
-                // Get/create a scoped PlexMediaService for this server
-                val scopedService = scopedPlexServiceFactory.getOrCreateService(connection)
-
                 return@withContext try {
-                    scopedService.retrieveTracksForAlbum(numericId)
-                        .plexMediaContainer
-                        .asTrackList(libraryId)
+                    // Re-probes and retries once if the resolved server address is unreachable.
+                    serverConnectionResolver.withConnection(libraryId) { connection ->
+                        // Validate connection has required fields
+                        if (connection.serverUrl == null || connection.authToken == null) {
+                            Timber.e("No valid server connection for library $libraryId (book $bookId)")
+                            emptyList()
+                        } else {
+                            scopedPlexServiceFactory
+                                .getOrCreateService(connection)
+                                .retrieveTracksForAlbum(numericId)
+                                .plexMediaContainer
+                                .asTrackList(libraryId)
+                        }
+                    }
                 } catch (t: Throwable) {
                     // Catch Throwable to also handle OutOfMemoryError from Moshi materializing a
                     // very large track response, plus network IOExceptions (SSL/EOF/ConnectException)
@@ -299,21 +299,19 @@ class TrackRepository
                     // Extract numeric ID from "plex:{id}" format
                     val numericId = bookId.removePrefix("plex:").toIntOrNull() ?: return@withContext Err(IllegalArgumentException("Invalid book ID format: $bookId"))
 
-                    // Resolve the server connection for this library
-                    val connection = serverConnectionResolver.resolve(libraryId)
-
-                    // Validate connection has required fields
-                    if (connection.serverUrl == null || connection.authToken == null) {
-                        return@withContext Err(IllegalStateException("No valid server connection for library $libraryId"))
-                    }
-
-                    // Get/create a scoped PlexMediaService for this server
-                    val scopedService = scopedPlexServiceFactory.getOrCreateService(connection)
-
+                    // Re-probes and retries once if the resolved server address is unreachable.
                     val networkTracks =
-                        scopedService.retrieveTracksForAlbum(numericId)
-                            .plexMediaContainer
-                            .asTrackList(libraryId)
+                        serverConnectionResolver.withConnection(libraryId) { connection ->
+                            // Validate connection has required fields
+                            if (connection.serverUrl == null || connection.authToken == null) {
+                                return@withContext Err(IllegalStateException("No valid server connection for library $libraryId"))
+                            }
+                            scopedPlexServiceFactory
+                                .getOrCreateService(connection)
+                                .retrieveTracksForAlbum(numericId)
+                                .plexMediaContainer
+                                .asTrackList(libraryId)
+                        }
                     val mergedTracks =
                         mergeNetworkTracks(
                             networkTracks = networkTracks,

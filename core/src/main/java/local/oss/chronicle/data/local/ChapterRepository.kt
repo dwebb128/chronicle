@@ -11,6 +11,7 @@ import local.oss.chronicle.data.sources.plex.PlexPrefsRepo
 import local.oss.chronicle.data.sources.plex.ScopedPlexServiceFactory
 import local.oss.chronicle.data.sources.plex.ServerConnectionResolver
 import local.oss.chronicle.data.sources.plex.model.toChapter
+import local.oss.chronicle.data.sources.plex.withConnection
 import timber.log.Timber
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -112,24 +113,21 @@ class ChapterRepository
                 return null
             }
 
-            // Resolve the server connection for this library
-            val connection = serverConnectionResolver.resolve(libraryId)
-
-            // Validate connection has required fields
-            if (connection.serverUrl == null || connection.authToken == null) {
-                Timber.e("No valid server connection for library $libraryId (track ${track.id})")
-                return null
-            }
-
-            // Get/create a scoped PlexMediaService for this server
-            val scopedService = scopedPlexServiceFactory.getOrCreateService(connection)
-
+            // Re-probes and retries once if the resolved server address is unreachable.
             val networkChapters =
-                scopedService
-                    .retrieveChapterInfo(numericTrackId)
-                    .plexMediaContainer.metadata
-                    .firstOrNull()
-                    ?.plexChapters
+                serverConnectionResolver.withConnection(libraryId) { connection ->
+                    // Validate connection has required fields
+                    if (connection.serverUrl == null || connection.authToken == null) {
+                        Timber.e("No valid server connection for library $libraryId (track ${track.id})")
+                        return null
+                    }
+                    scopedPlexServiceFactory
+                        .getOrCreateService(connection)
+                        .retrieveChapterInfo(numericTrackId)
+                        .plexMediaContainer.metadata
+                        .firstOrNull()
+                        ?.plexChapters
+                }
             if (networkChapters.isNullOrEmpty()) {
                 Timber.i("Plex has no chapters for track ${track.id}; using one chapter for the whole track")
             } else {

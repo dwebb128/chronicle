@@ -12,6 +12,7 @@ import local.oss.chronicle.data.sources.plex.ScopedPlexServiceFactory
 import local.oss.chronicle.data.sources.plex.ServerConnectionResolver
 import local.oss.chronicle.data.sources.plex.model.asAudiobooks
 import local.oss.chronicle.data.sources.plex.model.getDuration
+import local.oss.chronicle.data.sources.plex.withConnection
 import timber.log.Timber
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -591,17 +592,17 @@ class BookRepository
                     // Extract numeric ID for Plex API call
                     val numericId = bookId.removePrefix("plex:").toIntOrNull() ?: return@withContext null
 
-                    // Resolve library-specific server connection
-                    val connection = serverConnectionResolver.resolve(libraryId)
-                    val scopedService = scopedPlexServiceFactory.getOrCreateService(connection)
-
                     Timber.d("Fetching book metadata for bookId=$bookId from libraryId=$libraryId")
 
-                    // Use scoped service to call the correct server
-                    scopedService.retrieveAlbum(numericId)
-                        .plexMediaContainer
-                        .asAudiobooks(libraryId) // Tag with the correct libraryId
-                        .firstOrNull()
+                    // Library-specific server; re-probes and retries once if it's unreachable.
+                    serverConnectionResolver.withConnection(libraryId) { connection ->
+                        scopedPlexServiceFactory
+                            .getOrCreateService(connection)
+                            .retrieveAlbum(numericId)
+                            .plexMediaContainer
+                            .asAudiobooks(libraryId) // Tag with the correct libraryId
+                            .firstOrNull()
+                    }
                 } catch (t: Throwable) {
                     Timber.e(t, "Failed to fetch book async for bookId=$bookId, libraryId=$libraryId")
                     null

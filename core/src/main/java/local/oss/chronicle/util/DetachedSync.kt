@@ -25,16 +25,18 @@ object DetachedSync {
     fun launch(
         key: String,
         block: suspend () -> Unit,
-    ): Job =
-        running.compute(key) { _, existing ->
-            existing?.takeIf { it.isActive } ?: scope.launch {
-                try {
-                    block()
-                } catch (e: Exception) {
-                    Timber.e("Detached sync $key failed: $e")
+    ): Job {
+        val job =
+            running.compute(key) { _, existing ->
+                existing?.takeIf { it.isActive } ?: scope.launch {
+                    try {
+                        block()
+                    } catch (e: Exception) {
+                        Timber.e("Detached sync $key failed: $e")
+                    }
                 }
-            }
-        }!!.also { job ->
-            job.invokeOnCompletion { running.remove(key, job) }
-        }
+            }!!
+        job.invokeOnCompletion { running.remove(key, job) }
+        return job
+    }
 }

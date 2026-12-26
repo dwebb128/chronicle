@@ -244,12 +244,34 @@ class ServerConnectionResolver
                 } else {
                     null
                 }
+            if (library != null && library.connections.isNullOrEmpty()) {
+                // Without a connection list nothing can be probed: the stored URL is used as is,
+                // even if it's a LAN address this network can't reach.
+                Timber.w("Library $libraryId has no stored connection list; using its stored server URL without probing")
+            }
 
             // Don't fall back to PlexConfig.url if it's still the placeholder
             val fallbackUrl = plexConfig.url.takeUnless { it == PlexConfig.PLACEHOLDER_URL }
 
+            // A forced re-probe of a library with no connection list can't find another address
+            // on its own. If the library is on the app's active server, use the address the
+            // app-wide connection found to work: otherwise a LAN address stored when the library
+            // was added at home is kept for good, while the connection test shows the remote one
+            // working.
+            val activeServerUrl =
+                fallbackUrl?.takeIf {
+                    effectiveForce &&
+                        library != null &&
+                        library.connections.isNullOrEmpty() &&
+                        library.serverId == plexPrefsRepo.server?.serverId
+                }
+            if (activeServerUrl != null && activeServerUrl != dbConnection?.serverUrl) {
+                Timber.i("Library $libraryId: no connection list to probe; using the active server's connection")
+            }
+
             val effectiveServerUrl =
                 probedUrl
+                    ?: activeServerUrl
                     ?: dbConnection?.serverUrl
                     ?: fallbackUrl
 

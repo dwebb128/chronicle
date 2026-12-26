@@ -253,6 +253,8 @@ class ChapterRepositoryTest {
             whenever(mockServerConnectionResolver.resolve(testLibraryId)).thenReturn(connection)
             whenever(mockScopedPlexServiceFactory.getOrCreateService(connection)).thenReturn(mockScopedService)
             whenever(mockScopedService.retrieveChapterInfo(471)).thenAnswer { throw SocketTimeoutException("timeout") }
+            // Re-probing finds the same address, so there's no retry.
+            whenever(mockServerConnectionResolver.reResolve(testLibraryId)).thenReturn(connection)
             val stored =
                 listOf(
                     Chapter(uid = 7L, title = "One", index = 1, trackId = testTrackId, bookId = testBookId),
@@ -279,6 +281,7 @@ class ChapterRepositoryTest {
             whenever(mockScopedPlexServiceFactory.getOrCreateService(connection)).thenReturn(mockScopedService)
             whenever(mockScopedService.retrieveChapterInfo(471)).thenReturn(createMockChapterResponse(3))
             whenever(mockScopedService.retrieveChapterInfo(472)).thenAnswer { throw SocketTimeoutException("timeout") }
+            whenever(mockServerConnectionResolver.reResolve(testLibraryId)).thenReturn(connection)
 
             chapterRepository.loadChapterData(testBookId, isAudiobookCached = false, tracks = listOf(good, bad))
 
