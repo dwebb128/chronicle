@@ -87,8 +87,8 @@ class ChapterListConverter {
         if (s.isEmpty()) {
             return emptyList()
         }
-        return s.split("®").map {
-            val split = it.split("©")
+        return s.split(CHAPTER_SEPARATOR).map {
+            val split = joinOverflowIntoTitle(it.split(FIELD_SEPARATOR))
             val discNumber = if (split.size >= 6) split[5].toInt() else 1
             val downloaded = if (split.size >= 7) split[6].toBoolean() else false
             val trackId = if (split.size >= 8) split[7] else TRACK_NOT_FOUND
@@ -111,8 +111,36 @@ class ChapterListConverter {
     // A little yikes but funny
     @TypeConverter
     fun toString(chapters: List<Chapter>): String {
-        return chapters.joinToString("®") {
-            "${it.title}©${it.id}©${it.index}©${it.startTimeOffset}©${it.endTimeOffset}©${it.discNumber}©${it.downloaded}©${it.trackId}©${it.bookId}"
+        return chapters.joinToString(CHAPTER_SEPARATOR) {
+            "${escapeTitle(it.title)}©${it.id}©${it.index}©${it.startTimeOffset}©${it.endTimeOffset}©${it.discNumber}©${it.downloaded}©${it.trackId}©${it.bookId}"
+        }
+    }
+
+    companion object {
+        private const val CHAPTER_SEPARATOR = "®"
+        private const val FIELD_SEPARATOR = "©"
+
+        /** Fields after the title in the current format. */
+        private const val FIELDS_AFTER_TITLE = 8
+
+        /**
+         * The separators are ordinary characters, and audiobook chapter titles do contain them
+         * ("© 2019 Publisher"). A title holding one split into extra fields, and reading the
+         * book back threw. Titles are stored with them replaced; the text is otherwise kept.
+         */
+        internal fun escapeTitle(title: String): String =
+            title
+                .replace(FIELD_SEPARATOR, "(c)")
+                .replace(CHAPTER_SEPARATOR, "(R)")
+
+        /**
+         * Reads rows written before [escapeTitle]: a full-format row with more fields than
+         * expected had a "©" in its title, so the extra leading fields go back into the title.
+         */
+        internal fun joinOverflowIntoTitle(fields: List<String>): List<String> {
+            val extra = fields.size - (FIELDS_AFTER_TITLE + 1)
+            if (extra <= 0) return fields
+            return listOf(fields.take(extra + 1).joinToString(FIELD_SEPARATOR)) + fields.drop(extra + 1)
         }
     }
 }

@@ -193,6 +193,16 @@ interface BookDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     fun update(audiobook: Audiobook)
 
+    /**
+     * Sets only the serialized chapter list (see [local.oss.chronicle.data.model.ChapterListConverter]),
+     * for when the chapters loaded but the rest of the book's metadata didn't.
+     */
+    @Query("UPDATE Audiobook SET chapters = :serializedChapters WHERE id = :bookId")
+    fun updateChapters(
+        bookId: String,
+        serializedChapters: String,
+    )
+
     @Query("UPDATE Audiobook SET isCached = :cached WHERE id = :bookId")
     fun updateCachedStatus(
         bookId: String,

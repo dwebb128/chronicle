@@ -9,6 +9,7 @@ import local.oss.chronicle.data.local.AccountRepository
 import local.oss.chronicle.data.local.LibraryRepository
 import local.oss.chronicle.data.model.Library
 import local.oss.chronicle.data.model.ServerConnection
+import local.oss.chronicle.data.model.ServerModel
 import local.oss.chronicle.features.account.CredentialManager
 import org.junit.Before
 import org.junit.Test
@@ -523,5 +524,60 @@ class ServerConnectionResolverTest {
 
             // Then: Only userToken is extracted and used (serverToken is ignored)
             assertThat(result.authToken).isEqualTo("user-abc")
+        }
+
+    @Test
+    fun `forced re-resolve of a library without connections uses the active server's working address`() =
+        runTest {
+            val lanUrl = "https://192-168-2-31.example.plex.direct:32400"
+            val library =
+                Library(
+                    id = testLibraryId1,
+                    accountId = testAccountId1,
+                    serverId = "home-server",
+                    serverName = "Home",
+                    name = "Audiobooks",
+                    type = "artist",
+                    lastSyncedAt = null,
+                    itemCount = 0,
+                    isActive = true,
+                    serverUrl = lanUrl,
+                    authToken = testToken1,
+                )
+            whenever(mockLibraryRepository.getLibraryById(testLibraryId1)).thenReturn(library)
+            whenever(mockLibraryRepository.getServerConnection(testLibraryId1)).thenReturn(ServerConnection(lanUrl, testToken1))
+            whenever(mockPlexPrefsRepo.server).thenReturn(
+                ServerModel(name = "Home", connections = emptyList(), serverId = "home-server"),
+            )
+
+            // A normal resolve keeps the stored URL; only a forced re-resolve borrows the active one.
+            assertThat(resolver.resolve(testLibraryId1).serverUrl).isEqualTo(lanUrl)
+            assertThat(resolver.reResolve(testLibraryId1).serverUrl).isEqualTo(fallbackUrl)
+        }
+
+    @Test
+    fun `forced re-resolve doesn't borrow the active server's address for another server's library`() =
+        runTest {
+            val library =
+                Library(
+                    id = testLibraryId1,
+                    accountId = testAccountId1,
+                    serverId = "friends-server",
+                    serverName = "Friend",
+                    name = "Audiobooks",
+                    type = "artist",
+                    lastSyncedAt = null,
+                    itemCount = 0,
+                    isActive = true,
+                    serverUrl = testServerUrl1,
+                    authToken = testToken1,
+                )
+            whenever(mockLibraryRepository.getLibraryById(testLibraryId1)).thenReturn(library)
+            whenever(mockLibraryRepository.getServerConnection(testLibraryId1)).thenReturn(ServerConnection(testServerUrl1, testToken1))
+            whenever(mockPlexPrefsRepo.server).thenReturn(
+                ServerModel(name = "Home", connections = emptyList(), serverId = "home-server"),
+            )
+
+            assertThat(resolver.reResolve(testLibraryId1).serverUrl).isEqualTo(testServerUrl1)
         }
 }

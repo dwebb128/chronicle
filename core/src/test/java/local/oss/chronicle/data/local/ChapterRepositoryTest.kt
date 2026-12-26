@@ -1,7 +1,10 @@
 package local.oss.chronicle.data.local
 
+import com.google.common.truth.Truth.assertThat
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.runTest
+import local.oss.chronicle.data.model.Chapter
 import local.oss.chronicle.data.model.MediaItemTrack
 import local.oss.chronicle.data.model.ServerConnection
 import local.oss.chronicle.data.sources.plex.PlexMediaService
@@ -19,11 +22,13 @@ import org.mockito.InOrder
 import org.mockito.Mock
 import org.mockito.junit.MockitoJUnitRunner
 import org.mockito.kotlin.any
+import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.inOrder
 import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
+import java.net.SocketTimeoutException
 
 /**
  * Tests for ChapterRepository focusing on duplicate chapter prevention.
@@ -238,6 +243,78 @@ class ChapterRepositoryTest {
 
             // And: Should insert empty list
             verify(mockChapterDao).insertAll(eq(emptyList()))
+        }
+
+    @Test
+    fun `failed fetch keeps the track's stored chapters`() =
+        runTest {
+            val track = createMockTrack(trackId = testTrackId, libraryId = testLibraryId)
+            val connection = ServerConnection(testServerUrl, testToken)
+            whenever(mockServerConnectionResolver.resolve(testLibraryId)).thenReturn(connection)
+            whenever(mockScopedPlexServiceFactory.getOrCreateService(connection)).thenReturn(mockScopedService)
+            whenever(mockScopedService.retrieveChapterInfo(471)).thenAnswer { throw SocketTimeoutException("timeout") }
+            // Re-probing finds the same address, so there's no retry.
+            whenever(mockServerConnectionResolver.reResolve(testLibraryId)).thenReturn(connection)
+            val stored =
+                listOf(
+                    Chapter(uid = 7L, title = "One", index = 1, trackId = testTrackId, bookId = testBookId),
+                    Chapter(uid = 8L, title = "Two", index = 2, trackId = testTrackId, bookId = testBookId),
+                    Chapter(uid = 9L, title = "Other book", index = 1, trackId = testTrackId, bookId = "plex:999"),
+                )
+            whenever(mockChapterDao.getChapters()).thenReturn(stored)
+
+            chapterRepository.loadChapterData(testBookId, isAudiobookCached = false, tracks = listOf(track))
+
+            val inserted = argumentCaptor<List<Chapter>>()
+            verify(mockChapterDao).insertAll(inserted.capture())
+            assertThat(inserted.firstValue.map { it.title }).containsExactly("One", "Two").inOrder()
+            assertThat(inserted.firstValue.map { it.uid }).containsExactly(0L, 0L)
+        }
+
+    @Test
+    fun `one failed track doesn't drop the chapters of the others`() =
+        runTest {
+            val good = createMockTrack(trackId = testTrackId, libraryId = testLibraryId)
+            val bad = createMockTrack(trackId = "plex:472", libraryId = testLibraryId)
+            val connection = ServerConnection(testServerUrl, testToken)
+            whenever(mockServerConnectionResolver.resolve(testLibraryId)).thenReturn(connection)
+            whenever(mockScopedPlexServiceFactory.getOrCreateService(connection)).thenReturn(mockScopedService)
+            whenever(mockScopedService.retrieveChapterInfo(471)).thenReturn(createMockChapterResponse(3))
+            whenever(mockScopedService.retrieveChapterInfo(472)).thenAnswer { throw SocketTimeoutException("timeout") }
+            whenever(mockServerConnectionResolver.reResolve(testLibraryId)).thenReturn(connection)
+
+            chapterRepository.loadChapterData(testBookId, isAudiobookCached = false, tracks = listOf(good, bad))
+
+            val inserted = argumentCaptor<List<Chapter>>()
+            verify(mockChapterDao).insertAll(inserted.capture())
+            assertThat(inserted.firstValue).hasSize(3)
+            assertThat(inserted.firstValue.map { it.trackId }.toSet()).containsExactly(testTrackId)
+        }
+
+    @Test
+    fun `track Plex has no chapters for becomes one chapter`() =
+        runTest {
+            val track = createMockTrack(trackId = testTrackId, libraryId = testLibraryId)
+            val connection = ServerConnection(testServerUrl, testToken)
+            whenever(mockServerConnectionResolver.resolve(testLibraryId)).thenReturn(connection)
+            whenever(mockScopedPlexServiceFactory.getOrCreateService(connection)).thenReturn(mockScopedService)
+            whenever(mockScopedService.retrieveChapterInfo(471)).thenReturn(createMockChapterResponse(0))
+
+            chapterRepository.loadChapterData(testBookId, isAudiobookCached = false, tracks = listOf(track))
+
+            val inserted = argumentCaptor<List<Chapter>>()
+            verify(mockChapterDao).insertAll(inserted.capture())
+            assertThat(inserted.firstValue).hasSize(1)
+            assertThat(inserted.firstValue.single().trackId).isEqualTo(testTrackId)
+        }
+
+    @Test(expected = CancellationException::class)
+    fun `cancellation is not swallowed as a failed fetch`() =
+        runTest {
+            val track = createMockTrack(trackId = testTrackId, libraryId = testLibraryId)
+            whenever(mockServerConnectionResolver.resolve(testLibraryId)).thenAnswer { throw CancellationException("gone") }
+
+            chapterRepository.loadChapterData(testBookId, isAudiobookCached = false, tracks = listOf(track))
         }
 
     // ===== Helper methods =====

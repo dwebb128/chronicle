@@ -12,6 +12,7 @@ import local.oss.chronicle.data.sources.plex.ScopedPlexServiceFactory
 import local.oss.chronicle.data.sources.plex.ServerConnectionResolver
 import local.oss.chronicle.data.sources.plex.model.asAudiobooks
 import local.oss.chronicle.data.sources.plex.model.getDuration
+import local.oss.chronicle.data.sources.plex.withConnection
 import timber.log.Timber
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -501,6 +502,24 @@ class BookRepository
             }
         }
 
+        /**
+         * Stores [chapters] on the book when the chapters loaded but the book's metadata didn't.
+         * Without this they only reached the book together with the metadata, so a failed
+         * metadata request left the book with no chapters (one long chapter per file).
+         */
+        private fun saveChaptersOnly(
+            bookId: String,
+            chapters: List<Chapter>,
+        ) {
+            if (chapters.isEmpty()) return
+            try {
+                bookDao.updateChapters(bookId, ChapterListConverter().toString(chapters))
+                Timber.i("Saved ${chapters.size} chapters for book $bookId without a metadata update")
+            } catch (e: Exception) {
+                Timber.e(e, "Failed to save chapters for book $bookId")
+            }
+        }
+
         override suspend fun syncAudiobook(
             audiobook: Audiobook,
             tracks: List<MediaItemTrack>,
@@ -509,9 +528,11 @@ class BookRepository
             Timber.i(
                 "Loading chapter data. Book ID is ${audiobook.id}, it is ${
                     if (audiobook.isCached) "cached" else "uncached"
-                }, tracks are $tracks",
+                }, ${tracks.size} tracks",
             )
-            withContext(Dispatchers.IO) {
+            // The block's value is the result: `return@withContext false` on a failure used to
+            // leave only the block, and the function returned true regardless.
+            return withContext(Dispatchers.IO) {
                 // Delegate chapter loading to ChapterRepository (library-aware)
                 try {
                     chapterRepository.loadChapterData(audiobook.id, audiobook.isCached, tracks)
@@ -537,9 +558,13 @@ class BookRepository
                 val networkBook =
                     try {
                         val retrievedBook = fetchBookAsync(audiobook.id, audiobook.libraryId)
-                        retrievedBook ?: return@withContext false
+                        retrievedBook ?: run {
+                            saveChaptersOnly(audiobook.id, chapters)
+                            return@withContext false
+                        }
                     } catch (t: Throwable) {
                         Timber.e("Failed to load audiobook update: $t")
+                        saveChaptersOnly(audiobook.id, chapters)
                         return@withContext false
                     }
 
@@ -554,8 +579,8 @@ class BookRepository
                         chapters = chapters,
                     )
                 bookDao.update(merged)
+                true
             }
-            return true
         }
 
         override suspend fun fetchBookAsync(
@@ -567,17 +592,17 @@ class BookRepository
                     // Extract numeric ID for Plex API call
                     val numericId = bookId.removePrefix("plex:").toIntOrNull() ?: return@withContext null
 
-                    // Resolve library-specific server connection
-                    val connection = serverConnectionResolver.resolve(libraryId)
-                    val scopedService = scopedPlexServiceFactory.getOrCreateService(connection)
-
                     Timber.d("Fetching book metadata for bookId=$bookId from libraryId=$libraryId")
 
-                    // Use scoped service to call the correct server
-                    scopedService.retrieveAlbum(numericId)
-                        .plexMediaContainer
-                        .asAudiobooks(libraryId) // Tag with the correct libraryId
-                        .firstOrNull()
+                    // Library-specific server; re-probes and retries once if it's unreachable.
+                    serverConnectionResolver.withConnection(libraryId) { connection ->
+                        scopedPlexServiceFactory
+                            .getOrCreateService(connection)
+                            .retrieveAlbum(numericId)
+                            .plexMediaContainer
+                            .asAudiobooks(libraryId) // Tag with the correct libraryId
+                            .firstOrNull()
+                    }
                 } catch (t: Throwable) {
                     Timber.e(t, "Failed to fetch book async for bookId=$bookId, libraryId=$libraryId")
                     null
