@@ -63,6 +63,11 @@ class PlaybackErrorRecoveryHandler(
     private val scope: CoroutineScope,
     private val playerHandle: PlayerHandle,
     private val mediaSourceRebuilder: MediaSourceRebuilder,
+    /**
+     * Builds a source that prefers a downloaded file (even a partial one) over the stream. Used
+     * by [switchToLocalFiles] when the user accepts the stalled-stream fallback prompt.
+     */
+    private val localSourceRebuilder: MediaSourceRebuilder? = null,
 ) {
     companion object {
         /**
@@ -75,6 +80,9 @@ class PlaybackErrorRecoveryHandler(
     }
 
     private var networkRecoveryAttempts: Int = 0
+
+    /** Guards against overlapping rebuilds (an error and a stall firing together). Main thread only. */
+    private var rebuildInFlight: Boolean = false
 
     /**
      * Abstraction over the parts of [androidx.media3.common.Player] this handler needs. Extracting
@@ -170,8 +178,14 @@ class PlaybackErrorRecoveryHandler(
         val capturedPosition = playerHandle.getCurrentPosition()
         val capturedPlayWhenReady = playerHandle.getPlayWhenReady()
 
+        rebuildInFlight = true
         scope.launch {
-            val recovered = runRecovery(capturedItems, capturedIndex, capturedPosition, capturedPlayWhenReady)
+            val recovered =
+                try {
+                    runRecovery(capturedItems, capturedIndex, capturedPosition, capturedPlayWhenReady)
+                } finally {
+                    rebuildInFlight = false
+                }
             if (recovered) {
                 broadcastRecovered()
             } else {
@@ -180,6 +194,69 @@ class PlaybackErrorRecoveryHandler(
                 // settles on the terminal-error state.
                 broadcastError(error, isRecovering = false)
             }
+        }
+    }
+
+    /**
+     * Rebuilds the queue from a fresh connection after [PlaybackStallWatchdog] saw the stream
+     * stop loading without any error. Same sequence as error recovery, without the error
+     * broadcasts (there is no error to show) and without spending the error retry budget.
+     *
+     * @return `false` if a rebuild is already running, so the caller can try again later
+     */
+    fun rebuildAfterStall(): Boolean {
+        if (rebuildInFlight) {
+            Timber.d("PlaybackErrorRecoveryHandler: stall rebuild skipped, a rebuild is already running")
+            return false
+        }
+        Timber.w("PlaybackErrorRecoveryHandler: stream stalled with no error; rebuilding from a fresh connection")
+        launchRebuild(refreshConnections = true, rebuilder = mediaSourceRebuilder, label = "stall rebuild")
+        return true
+    }
+
+    /**
+     * Rebuilds the queue from downloaded files where they exist, keeping position. Called when
+     * the user accepts the "play downloaded copy" prompt for a stalled stream. No connection
+     * refresh: the point is to stop depending on the server.
+     *
+     * @return `false` if no local rebuilder is configured or a rebuild is already running
+     */
+    fun switchToLocalFiles(): Boolean {
+        val rebuilder = localSourceRebuilder ?: return false
+        if (rebuildInFlight) {
+            Timber.d("PlaybackErrorRecoveryHandler: local switch skipped, a rebuild is already running")
+            return false
+        }
+        Timber.i("PlaybackErrorRecoveryHandler: switching playback to downloaded files")
+        launchRebuild(refreshConnections = false, rebuilder = rebuilder, label = "local switch")
+        return true
+    }
+
+    private fun launchRebuild(
+        refreshConnections: Boolean,
+        rebuilder: MediaSourceRebuilder,
+        label: String,
+    ) {
+        val capturedItems = playerHandle.getCurrentMediaItems()
+        val capturedIndex = playerHandle.getCurrentMediaItemIndex()
+        val capturedPosition = playerHandle.getCurrentPosition()
+        val capturedPlayWhenReady = playerHandle.getPlayWhenReady()
+        rebuildInFlight = true
+        scope.launch {
+            val ok =
+                try {
+                    runRecovery(
+                        capturedItems,
+                        capturedIndex,
+                        capturedPosition,
+                        capturedPlayWhenReady,
+                        refreshConnections = refreshConnections,
+                        rebuilder = rebuilder,
+                    )
+                } finally {
+                    rebuildInFlight = false
+                }
+            Timber.i("PlaybackErrorRecoveryHandler: $label ${if (ok) "succeeded" else "failed"}")
         }
     }
 
@@ -194,12 +271,16 @@ class PlaybackErrorRecoveryHandler(
         capturedIndex: Int,
         capturedPosition: Long,
         capturedPlayWhenReady: Boolean,
+        refreshConnections: Boolean = true,
+        rebuilder: MediaSourceRebuilder = mediaSourceRebuilder,
     ): Boolean {
-        try {
-            connectionRefreshCoordinator.refresh()
-        } catch (e: Exception) {
-            Timber.e(e, "PlaybackErrorRecoveryHandler: refresh() failed during recovery")
-            return false
+        if (refreshConnections) {
+            try {
+                connectionRefreshCoordinator.refresh()
+            } catch (e: Exception) {
+                Timber.e(e, "PlaybackErrorRecoveryHandler: refresh() failed during recovery")
+                return false
+            }
         }
 
         // Defensive: ConnectionRefreshCoordinator.refresh() already clears the PlaybackUrlResolver
@@ -226,7 +307,7 @@ class PlaybackErrorRecoveryHandler(
         for (item in capturedItems) {
             val source =
                 try {
-                    mediaSourceRebuilder.rebuild(item)
+                    rebuilder.rebuild(item)
                 } catch (e: Exception) {
                     Timber.e(e, "PlaybackErrorRecoveryHandler: MediaSource rebuild failed for ${item.mediaId}")
                     null

@@ -100,7 +100,7 @@ class ChapterListAdapter(val clickListener: TrackClickListener) :
         chapterIndex: Long,
     ) {
         activeChapter = Triple(trackId, discNumber, chapterIndex)
-        Timber.i("Updating current chapter: ($trackId, $discNumber, $chapterIndex), $chapters")
+        Timber.d("Updating current chapter: ($trackId, $discNumber, $chapterIndex) of ${chapters.size}")
         submitChapters(chapters)
     }
 

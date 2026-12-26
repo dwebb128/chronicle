@@ -503,4 +503,64 @@ class PlaybackErrorRecoveryHandlerTest {
                 player.release()
             }
         }
+
+    // -- Stall rebuild and local switch -------------------------------------------------------
+    @Test
+    fun `stall rebuild refreshes connections and restores queue without broadcasting an error`() =
+        runTest(dispatcher) {
+            assertThat(handler.rebuildAfterStall()).isTrue()
+            advanceUntilIdle()
+
+            coVerify(exactly = 1) { refreshCoordinator.refresh() }
+            verify(exactly = 1) { playerHandle.setMediaSources(any(), 0, 12345L) }
+            verify(exactly = 1) { playerHandle.prepare() }
+            verify(exactly = 0) { localBroadcastManager.sendBroadcast(any()) }
+        }
+
+    @Test
+    fun `stall rebuild is skipped while another rebuild is running`() =
+        runTest(dispatcher) {
+            assertThat(handler.rebuildAfterStall()).isTrue()
+            // The first rebuild hasn't run yet (StandardTestDispatcher), so it's still in flight.
+            assertThat(handler.rebuildAfterStall()).isFalse()
+            advanceUntilIdle()
+
+            coVerify(exactly = 1) { refreshCoordinator.refresh() }
+            assertThat(handler.rebuildAfterStall()).isTrue()
+        }
+
+    @Test
+    fun `local switch uses the local rebuilder and skips the connection refresh`() =
+        runTest(dispatcher) {
+            val localRebuilder = mockk<PlaybackErrorRecoveryHandler.MediaSourceRebuilder>()
+            coEvery { localRebuilder.rebuild(any()) } returns mockk<MediaSource>(relaxed = true)
+            val localHandler =
+                PlaybackErrorRecoveryHandler(
+                    connectionRefreshCoordinator = refreshCoordinator,
+                    playbackUrlResolver = playbackUrlResolver,
+                    localBroadcastManager = localBroadcastManager,
+                    scope = scope,
+                    playerHandle = playerHandle,
+                    mediaSourceRebuilder = mediaSourceRebuilder,
+                    localSourceRebuilder = localRebuilder,
+                )
+
+            assertThat(localHandler.switchToLocalFiles()).isTrue()
+            advanceUntilIdle()
+
+            coVerify(exactly = 0) { refreshCoordinator.refresh() }
+            coVerify(exactly = 1) { localRebuilder.rebuild(any()) }
+            coVerify(exactly = 0) { mediaSourceRebuilder.rebuild(any()) }
+            verify(exactly = 1) { playerHandle.setMediaSources(any(), 0, 12345L) }
+            verify(exactly = 1) { playerHandle.setPlayWhenReady(true) }
+        }
+
+    @Test
+    fun `local switch without a local rebuilder does nothing`() =
+        runTest(dispatcher) {
+            assertThat(handler.switchToLocalFiles()).isFalse()
+            advanceUntilIdle()
+
+            verify(exactly = 0) { playerHandle.prepare() }
+        }
 }

@@ -282,8 +282,8 @@ class CurrentlyPlayingViewModel(
             chapters,
             tracks,
         ) { _chapters: List<Chapter>?, _tracks: List<MediaItemTrack>? ->
-            Timber.i("Cached chapters: $_chapters")
-            Timber.i("Cached progress: ${_tracks?.getProgress()}")
+            Timber.d("Cached chapters: ${_chapters?.size}")
+            Timber.d("Cached progress: ${_tracks?.getProgress()}")
 
             if (!_tracks.isNullOrEmpty() && !_chapters.isNullOrEmpty()) {
                 val activeTrack = _tracks.getActiveTrack()
@@ -297,7 +297,7 @@ class CurrentlyPlayingViewModel(
         currentlyPlaying.chapter.combine(
             cachedChapter,
         ) { activeChapter: Chapter, cachedChapter: Chapter ->
-            Timber.i("Cached: $cachedChapter, active: $activeChapter")
+            Timber.d("Cached chapter: ${cachedChapter.index}, active: ${activeChapter.index}")
             if (activeChapter != EMPTY_CHAPTER && activeChapter.trackId == cachedChapter.trackId) {
                 activeChapter
             } else {
